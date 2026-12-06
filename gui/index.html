@@ -37,7 +37,8 @@
     display: flex; align-items: center; gap: 14px; padding: 12px 20px;
     border-bottom: 1px solid var(--line); background: var(--panel);
   }
-  .brand { font: 600 17px/1 var(--font-display); letter-spacing: -.01em; margin-right: 6px; }
+  .brand { font: 600 17px/1 var(--font-display); letter-spacing: -.01em; margin-right: 6px; color: inherit; text-decoration: none; }
+  .brand:hover { text-decoration: underline; text-underline-offset: 3px; }
   .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .crumbs select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 240px; }
   .btn {
@@ -200,7 +201,7 @@
 </head>
 <body>
 <header>
-  <span class="brand">BullDeck</span>
+  <a class="brand" id="brandLink" href="https://github.com/bullworks-at/bulldeck" title="BullDeck auf GitHub öffnen">BullDeck</a>
   <div class="crumbs">
     <button class="btn" id="back" title="Zurück zur vorherigen Seite">Zurück</button>
     <label for="page" class="sr">Seite</label>
@@ -355,7 +356,9 @@ function renderUpdate() {
   const tip = u.available ? `Neue Version ${u.latest} verfügbar` : `Projekt auf GitHub öffnen${u.error ? ` (Update-Prüfung: ${u.error})` : ""}`;
   b.title = tip; b.setAttribute("aria-label", tip);
 }
-function openRepo(e) { e?.preventDefault(); api("/api/update/open-repo", {}).catch(() => window.open(S.update.repo, "_blank", "noopener")); }
+const REPO_URL = "https://github.com/bullworks-at/bulldeck";
+function openRepo(e) { e?.preventDefault(); api("/api/update/open-repo", {}).catch(() => window.open(S?.update?.repo || REPO_URL, "_blank", "noopener")); }
+$("#brandLink").addEventListener("click", openRepo);
 $("#updateBtn").addEventListener("click", () => {
   const u = S.update || {};
   if (!u.available) { openRepo(); return; }
