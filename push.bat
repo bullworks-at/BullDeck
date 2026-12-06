@@ -4,6 +4,16 @@ setlocal EnableExtensions
 rem ---------------------------------------------------------------
 rem  push.bat - lokale Änderungen dieses Repositorys auf GitHub hochladen
 rem  (nur hochladen, holt nichts von GitHub)
+rem
+rem  Ablauf:
+rem   1. Frage, ob die Versionsnummer erhöht werden soll
+rem   2. Liste der Änderungen, Bestätigung, kurze Beschreibung
+rem   3. Speichern (commit) und Hochladen (push)
+rem
+rem  Wo die Versionsnummer steht, erkennt die Datei selbst:
+rem   bulldeck       Directory.Build.props
+rem   teams-control  TeamsControl.csproj und sdPlugin\manifest.json
+rem   BullDrive      app\build.gradle.kts (versionName, versionCode +1)
 rem ---------------------------------------------------------------
 cd /d "%~dp0"
 title Hochladen nach GitHub - %CD%
@@ -31,7 +41,23 @@ echo Repository: %CD%
 echo Branch:     %BRANCH%
 echo.
 
-rem --- Gibt es etwas hochzuladen?
+rem --- 1. Versionsnummer (der PowerShell-Teil steht am Ende dieser Datei)
+set "NEWVER="
+set "PUSH_SELF=%~f0"
+set "PUSH_VERFILE=%TEMP%\push-version-%RANDOM%.txt"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = [IO.File]::ReadAllText($env:PUSH_SELF); Invoke-Expression $s.Substring($s.IndexOf('#' + 'PS-VERSION'))"
+if errorlevel 2 (
+  echo.
+  echo Die Versionsnummer konnte nicht geändert werden, es wurde nichts hochgeladen.
+  goto :ende
+)
+if exist "%PUSH_VERFILE%" (
+  set /p NEWVER=<"%PUSH_VERFILE%"
+  del "%PUSH_VERFILE%" 2>nul
+)
+echo.
+
+rem --- 2. Gibt es etwas hochzuladen?
 set "CHANGES="
 for /f "delims=" %%L in ('call "%GIT%" status --porcelain') do set "CHANGES=1"
 set "AHEAD=0"
@@ -54,15 +80,17 @@ echo.
 choice /c JN /m "Diese Änderungen auf GitHub hochladen"
 if errorlevel 2 (
   echo Abgebrochen, es wurde nichts hochgeladen.
+  if defined NEWVER echo Die neue Versionsnummer %NEWVER% ist lokal eingetragen und wird beim nächsten Mal mit hochgeladen.
   goto :ende
 )
 
 if defined CHANGES (
   set "MSG="
-  set /p "MSG=Kurze Beschreibung der Änderung: "
+  set /p "MSG=Kurze Beschreibung der Änderung (Enter = automatisch): "
   call :commit || goto :fehler
 )
 
+rem --- 3. Hochladen
 echo.
 echo Lade hoch ...
 "%GIT%" push origin "%BRANCH%"
@@ -75,13 +103,18 @@ if errorlevel 1 (
 )
 echo.
 echo Fertig - alles ist auf GitHub.
+if defined NEWVER echo Neue Version: %NEWVER%
 goto :ende
 
 :commit
 rem Beschreibung über eine Datei übergeben, damit Sonderzeichen wie " & ! nicht stören
 setlocal EnableDelayedExpansion
-if not defined MSG set "MSG=Änderungen vom %DATE% %TIME:~0,5%"
-set "MSGFILE=%TEMP%\bulldeck-commit-%RANDOM%.txt"
+if not defined MSG (
+  if defined NEWVER (set "MSG=Version !NEWVER!") else set "MSG=Änderungen vom %DATE% %TIME:~0,5%"
+) else (
+  if defined NEWVER set "MSG=!MSG! (Version !NEWVER!)"
+)
+set "MSGFILE=%TEMP%\push-commit-%RANDOM%.txt"
 > "!MSGFILE!" echo(!MSG!
 "%GIT%" add -A || (del "!MSGFILE!" & exit /b 1)
 "%GIT%" commit -q -F "!MSGFILE!"
@@ -97,3 +130,133 @@ echo Speichern der Änderungen ist fehlgeschlagen, es wurde nichts hochgeladen.
 echo.
 pause
 endlocal
+goto :eof
+
+rem ===============================================================
+rem  Ab hier PowerShell: Versionsnummer anzeigen und auf Wunsch erhöhen.
+rem  Rückgabe: 0 = erhöht (neue Nummer in $env:PUSH_VERFILE), 1 = unverändert, 2 = Fehler
+rem ===============================================================
+#PS-VERSION
+$ErrorActionPreference = 'Stop'
+
+# Datei lesen/schreiben, ohne Zeilenenden oder BOM zu verändern
+function Read-Text($path) {
+    $bytes = [IO.File]::ReadAllBytes($path)
+    $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $text = [Text.Encoding]::UTF8.GetString($bytes)
+    if ($bom) { $text = $text.Substring(1) }
+    return @{ Text = $text; Bom = $bom }
+}
+function Write-Text($path, $file) {
+    [IO.File]::WriteAllText($path, $file.Text, (New-Object Text.UTF8Encoding($file.Bom)))
+}
+# Ersetzt genau eine Fundstelle (Gruppe 1 des Musters) durch den neuen Wert
+function Set-Value($path, $pattern, $value) {
+    $file = Read-Text $path
+    $m = [regex]::Match($file.Text, $pattern)
+    if (-not $m.Success) { throw "Versionsnummer nicht gefunden in $path" }
+    $g = $m.Groups[1]
+    $file.Text = $file.Text.Substring(0, $g.Index) + $value + $file.Text.Substring($g.Index + $g.Length)
+    Write-Text $path $file
+}
+function Get-Value($path, $pattern) {
+    $m = [regex]::Match((Read-Text $path).Text, $pattern)
+    if (-not $m.Success) { throw "Versionsnummer nicht gefunden in $path" }
+    return $m.Groups[1].Value
+}
+
+# Version zerlegen: "0.9.6-beta" -> Zahlen 0,9,6 und Zusatz "-beta"
+function Split-Version($v) {
+    $m = [regex]::Match($v, '^(\d+)(?:\.(\d+))?(?:\.(\d+))?(.*)$')
+    if (-not $m.Success) { return $null }
+    $n = @(1..3 | ForEach-Object { if ($m.Groups[$_].Success) { [int]$m.Groups[$_].Value } else { 0 } })
+    return @{ Numbers = $n; Suffix = $m.Groups[4].Value }
+}
+function Compare-Version($a, $b) {
+    $x = Split-Version $a; $y = Split-Version $b
+    for ($i = 0; $i -lt 3; $i++) {
+        if ($x.Numbers[$i] -ne $y.Numbers[$i]) { return [Math]::Sign($x.Numbers[$i] - $y.Numbers[$i]) }
+    }
+    return 0
+}
+
+try {
+    # Welches Projekt ist das?
+    $props   = 'Directory.Build.props'
+    $csproj  = 'TeamsControl.csproj'
+    $manifest = 'sdPlugin\manifest.json'
+    $gradle  = 'app\build.gradle.kts'
+    $xmlVersion = '<Version>([^<]+)</Version>'
+
+    if (Test-Path $props) {
+        $kind = 'BullDeck'; $current = Get-Value $props $xmlVersion
+    } elseif (Test-Path $csproj) {
+        $kind = 'Teams Control'; $current = Get-Value $csproj $xmlVersion
+    } elseif (Test-Path $gradle) {
+        $kind = 'BullDrive'; $current = Get-Value $gradle 'versionName\s*=\s*"([^"]+)"'
+        $code = [int](Get-Value $gradle 'versionCode\s*=\s*(\d+)')
+    } else {
+        Write-Host 'Keine Versionsnummer in diesem Repository gefunden - Versionsabfrage wird übersprungen.'
+        exit 1
+    }
+
+    if ($kind -eq 'BullDrive') { Write-Host "Aktuelle Version von ${kind}: $current (versionCode $code)" }
+    else { Write-Host "Aktuelle Version von ${kind}: $current" }
+
+    do { $a = (Read-Host 'Version erhöhen? [J/N]').Trim().ToUpper() } while ($a -ne 'J' -and $a -ne 'N')
+    if ($a -eq 'N') { exit 1 }
+
+    $p = Split-Version $current
+    if (-not $p) { throw "Versionsnummer '$current' hat ein unbekanntes Format" }
+    $ma, $mi, $pa = $p.Numbers
+    $sfx = $p.Suffix
+    $patch = "$ma.$mi.$($pa + 1)$sfx"
+    $minor = "$ma.$($mi + 1).0$sfx"
+    $major = "$($ma + 1).0.0$sfx"
+
+    Write-Host ''
+    Write-Host "  1 = Fehlerbehebung  -> $patch   (Enter)"
+    Write-Host "  2 = Neue Funktion   -> $minor"
+    Write-Host "  3 = Große Änderung  -> $major"
+    Write-Host '  4 = Selbst eingeben'
+    while ($true) {
+        $c = (Read-Host 'Auswahl').Trim()
+        if ($c -eq '' -or $c -eq '1') { $new = $patch; break }
+        if ($c -eq '2') { $new = $minor; break }
+        if ($c -eq '3') { $new = $major; break }
+        if ($c -eq '4') {
+            $new = (Read-Host 'Neue Versionsnummer (z. B. 1.2.3)').Trim()
+            if ($new -notmatch '^\d+(\.\d+){0,2}(-[0-9A-Za-z.]+)?$') { Write-Host 'Ungültiges Format, bitte z. B. 1.2.3 oder 1.2.3-beta eingeben.'; continue }
+            if ($kind -ne 'BullDrive' -and $new -match '-') { Write-Host 'Bitte nur Zahlen eingeben, z. B. 1.2.3.'; continue }
+            $cmp = Compare-Version $new $current
+            if ($cmp -lt 0 -or ($cmp -eq 0 -and $new -eq $current)) { Write-Host "Die neue Nummer muss höher sein als $current."; continue }
+            break
+        }
+        Write-Host 'Bitte 1, 2, 3, 4 oder Enter.'
+    }
+
+    switch ($kind) {
+        'BullDeck' {
+            Set-Value $props $xmlVersion $new
+        }
+        'Teams Control' {
+            Set-Value $csproj $xmlVersion $new
+            # Stream-Deck-Manifest erwartet vier Stellen: 1.2.3 -> 1.2.3.0
+            $n = (Split-Version $new).Numbers
+            Set-Value $manifest '"Version"\s*:\s*"([^"]+)"' ("{0}.{1}.{2}.0" -f $n[0], $n[1], $n[2])
+        }
+        'BullDrive' {
+            Set-Value $gradle 'versionName\s*=\s*"([^"]+)"' $new
+            Set-Value $gradle 'versionCode\s*=\s*(\d+)' ([string]($code + 1))
+        }
+    }
+
+    if ($kind -eq 'BullDrive') { Write-Host "Neue Version: $new (versionCode $($code + 1))" }
+    else { Write-Host "Neue Version: $new" }
+    [IO.File]::WriteAllText($env:PUSH_VERFILE, $new)
+    exit 0
+}
+catch {
+    Write-Host "Fehler: $($_.Exception.Message)"
+    exit 2
+}
