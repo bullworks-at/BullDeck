@@ -107,9 +107,14 @@
         "11": {
           "label": "Claude",
           "bg": "#333333",
-          "action": {
-            "type": "url",
-            "url": "https://claude.ai"
+          "plugin": {
+            "uuid": "com.amansprojects.starterpack.openurl",
+            "settings": {
+              "down": "https://claude.ai",
+              "up": "",
+              "anticlockwise": "",
+              "clockwise": ""
+            }
           }
         },
         "12": {

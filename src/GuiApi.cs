@@ -13,7 +13,7 @@ public sealed partial class DeckApp
 
     public static readonly Dictionary<string, string> StandardLabels = new()
     {
-        ["url"] = "HTTP-Link", ["hotkey"] = "Shortcut", ["page"] = "Untermenü", ["back"] = "Zurück",
+        ["url"] = "Webseite öffnen", ["hotkey"] = "Shortcut", ["page"] = "Untermenü", ["back"] = "Zurück",
     };
 
     /// <summary>Weitere eingebaute Aktionen (nur per config.json), mit verständlichen Namen für die GUI.</summary>
@@ -127,6 +127,11 @@ public sealed partial class DeckApp
                 if ((int?)body["pos"] is int pp) Press(pp);
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(body);
+            case "/api/inputsim/check":
+                // Syntax von „Eingabe simulieren“ prüfen, ohne etwas auszuführen
+                try { StarterPack.Parse((string?)body["text"] ?? ""); return HttpResponse.Json("{\"error\":null}"); }
+                catch (Exception e) when (e is FormatException or OverflowException)
+                { return HttpResponse.Json(new JsonObject { ["error"] = e.Message }.ToJsonString()); }
             case "/api/plugin/delete": return DeletePlugin(body);
             case "/api/update/open-repo":
                 PluginHost.OpenUrl(Updater.RepoUrl);
@@ -156,6 +161,7 @@ public sealed partial class DeckApp
             }
         }
         if (p == "/api/icon") return SaveIcon(r);
+        if (p == "/api/icon/browse") return BrowseIcon();
         return HttpResponse.NotFound;
     }
 
@@ -168,7 +174,12 @@ public sealed partial class DeckApp
             string kind = "empty", type = "";
             bool hasPi = false, missing = false;
             string? context = null;
-            if (spec?["plugin"] is JsonObject pl)
+            if (BuiltinAction(spec) is { } builtin)
+            {
+                kind = "opendeck";          // eingebaute OpenDeck-Aktion (Starter Pack)
+                type = StarterPack.Actions[builtin.uuid].Name;
+            }
+            else if (spec?["plugin"] is JsonObject pl)
             {
                 kind = "plugin";
                 var au = (string?)pl["uuid"] ?? "";
@@ -326,6 +337,7 @@ public sealed partial class DeckApp
                 if (spec.Count == 0) spec = null;
             }
             Cfg.SetKey(Page, pos, spec);
+            _commandOutput.Remove((Page, pos));
             SaveConfig();
             SyncInstances();
             RenderKeys([pos], force: true);
@@ -367,13 +379,52 @@ public sealed partial class DeckApp
         }
     }
 
+    /// <summary>
+    /// Windows-Dialog „Öffnen“ im Ordner „icons“ neben config.json. Dateien aus diesem Ordner werden direkt verwendet,
+    /// andere nach icons\user kopiert. Antwort: {"path": "icons/…"} oder {"cancel": true}.
+    /// </summary>
+    HttpResponse BrowseIcon()
+    {
+        var root = Path.Combine(_baseDir, "icons");
+        string? file;
+        try
+        {
+            file = FileDialog.OpenFile("Icon wählen", root,
+                [("Bilder (PNG, JPG, GIF, BMP, ICO, SVG)", string.Join(';', IconFiles.Extensions.Select(e => "*" + e))), ("Alle Dateien", "*.*")]);
+        }
+        catch (Exception e)
+        {
+            // z. B. kein Windows oder COM-Fehler – die GUI nimmt dann den Dialog des Browsers
+            Log.Warn("Dateidialog: " + e.Message);
+            return HttpResponse.Text("Dateidialog nicht verfügbar: " + e.Message, 501);
+        }
+        if (file == null) return HttpResponse.Json("{\"cancel\":true}");
+        if (!IconFiles.Extensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+            return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO oder SVG", 400);
+        var full = Path.GetFullPath(file);
+        var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+        {
+            // Datei von woanders: als Kopie ablegen, damit config.json nicht von fremden Ordnern abhängt
+            var dir = Path.Combine(root, "user");
+            Directory.CreateDirectory(dir);
+            var name = Path.GetFileName(full);
+            var target = Path.Combine(dir, name);
+            for (int i = 2; File.Exists(target); i++) target = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(name)} {i}{Path.GetExtension(name)}");
+            File.Copy(full, target);
+            full = target;
+        }
+        var rel = Path.GetRelativePath(_baseDir, full).Replace('\\', '/');
+        return HttpResponse.Json(new JsonObject { ["path"] = rel }.ToJsonString());
+    }
+
     HttpResponse SaveIcon(HttpRequest r)
     {
         if (r.Body.Length == 0) return HttpResponse.Text("leer", 400);
         var name = Path.GetFileName(r.Q("name") ?? "icon.png");
         name = Regex.Replace(name, @"[^\w.\- ]", "_");
         var ext = Path.GetExtension(name).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp")) return HttpResponse.Text("Nur PNG, JPG, GIF oder BMP", 400);
+        if (!IconFiles.Extensions.Contains(ext)) return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO oder SVG", 400);
         var dir = Path.Combine(_baseDir, "icons", "user");
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, name);

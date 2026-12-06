@@ -8,7 +8,8 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 |---|---|
 | `BullDeckHost.exe` | läuft im Hintergrund: steuert das Deck, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 | `BullDeck.exe` | die Oberfläche (eigenes App-Fenster); startet `BullDeckHost.exe` bei Bedarf selbst |
-| `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/teams-control](https://github.com/bullworks-at/teams-control)) |
+| `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control)) |
+| `plugins\com.github.bullworks-at.fusionicons.sdPlugin\` | Plugin „Fusion Icons“: Tasten mit Icons aus Autodesk Fusion (eigenes Repository: [bullworks-at/BullDeck-fusion-icons](https://github.com/bullworks-at/BullDeck-fusion-icons)) |
 
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
 
@@ -17,7 +18,7 @@ Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit 
 1. Ein .NET SDK ab Version 10 installieren, z. B. `winget install Microsoft.DotNet.SDK.10`. Zum reinen Ausführen genügt die .NET 10 Runtime (`winget install Microsoft.DotNet.Runtime.10`).
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`.
-   Liegt das Repository von Teams Control daneben (z. B. `E:\bullworks-at\bulldeck` und `E:\bullworks-at\teams-control`), baut `build.bat` es gleich mit nach `bin\plugins\`.
+   Liegen die Repositorys von Teams Control bzw. Fusion Icons daneben (z. B. `E:\bullworks-at\bulldeck`, `E:\bullworks-at\BullDeck-teams-control` und `E:\bullworks-at\BullDeck-fusion-icons`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
 
 ## Starten
 
@@ -30,10 +31,11 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
 ## Oberfläche
 
 - **Rechtsklick** auf eine Taste öffnet das Menü:
-  - **Standard** (immer oben): HTTP-Link, Shortcut, Untermenü, Zurück
+  - **Standard** (immer oben): Shortcut, Programm/Befehl starten, Webseite öffnen, Eingabe simulieren, Untermenü, Zurück
   - darunter je Plugin seine Aktionen
   - Taste leeren
 - **Klick** wählt eine Taste. Rechts lassen sich Anzeigetext, Icon und Hintergrund sowie die Felder der Aktion bearbeiten, z. B. Adresse oder Shortcut. Plugins zeigen dort ihre eigene Einstellungsseite.
+- **Icon wählen:** öffnet den Windows-Dialog „Öffnen“ direkt im Ordner `bin\icons` (mit Unterordnern wie `bin\icons\MS Office`). Bilder aus diesem Ordner werden direkt verwendet, Bilder von woanders nach `bin\icons\user` kopiert. Möglich sind PNG, JPG, GIF, BMP, **ICO** (die größte enthaltene Größe wird verwendet) und **SVG**. Der Ordner `bin` wird nicht auf GitHub hochgeladen.
 - **Shortcut aufnehmen:** ins Feld klicken und die Kombination drücken. Was Windows selbst abfängt (z. B. Win+L), kann man eintippen: `win+l`.
 - **Untermenü:** fragt nach einem Namen, legt die Seite an und setzt oben links eine Zurück-Taste. Doppelklick auf die Taste öffnet es.
 - **Ziehen** verschiebt Tasten, **Doppelklick** löst sie aus.
@@ -71,7 +73,7 @@ SVG-Bilder rastert der Browser der Oberfläche; ist sie geschlossen, übernimmt 
 
 ## Teams-Plugin („Teams Control“)
 
-Teams Control ist ein eigenständiges Plugin im Stream-Deck-Format mit eigenem Repository: [bullworks-at/teams-control](https://github.com/bullworks-at/teams-control). Dort stehen Funktionen, Einstellungen und Grenzen.
+Teams Control ist ein eigenständiges Plugin im Stream-Deck-Format mit eigenem Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control). Dort stehen Funktionen, Einstellungen und Grenzen.
 
 Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis steht in `bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\teams-probe.log`.
 
@@ -85,7 +87,7 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
   "pages": {
     "main": { "keys": {
       "1": { "label": "Teams", "bg": "#4b53bc", "action": { "type": "page", "page": "teams" } },
-      "2": { "label": "Claude", "icon": "icons/user/claude.png", "action": { "type": "url", "url": "https://claude.ai" } },
+      "2": { "label": "Claude", "icon": "icons/user/claude.png", "plugin": { "uuid": "com.amansprojects.starterpack.openurl", "settings": { "down": "https://claude.ai", "up": "", "anticlockwise": "", "clockwise": "" } } },
       "3": { "plugin": { "uuid": "com.github.bullworks-at.teamscontrol.mute", "settings": {} } }
     } }
   }
@@ -94,7 +96,22 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
 
 Taste 1 ist oben links, gezählt wird zeilenweise. Eine Taste hat entweder `action` (eingebaut) oder `plugin`. Das Aussehen steuern `label`, `icon`, `bg`, `fg` und `font_size`; bei Plugin-Tasten haben eigene Werte Vorrang vor denen des Plugins.
 
-Eingebaute Aktionen (`"type"`): `url`, `hotkey` (`"keys": "ctrl+shift+m"`), `page`, `back`, dazu nur über die Datei: `media` (`play_pause`, `next`, `prev`, `mute`, `vol_up`, `vol_down`), `text`, `run` (`"command"`, optional `"args"`), `focus` (`"process"`, `"launch"`), `brightness` (`"set"`/`"delta"`), `sleep`, `delay` (`"ms"`), `homeassistant` (`"service"`, `"data"`; URL/Token unter `"homeassistant"`), mehrere als Liste.
+**Wie in OpenDeck:** „Programm/Befehl starten“, „Webseite öffnen“ und „Eingabe simulieren“ werden genau wie in OpenDeck gespeichert (UUID und Einstellungen des „OpenDeck Starter Pack“). BullDeck führt sie selbst aus, ein Plugin ist nicht nötig:
+
+```json
+"4": { "label": "Editor", "plugin": { "uuid": "com.amansprojects.starterpack.runcommand",
+       "settings": { "down": "notepad", "up": "", "rotate": "", "file": "", "show": false } } },
+"5": { "plugin": { "uuid": "com.amansprojects.starterpack.openurl",
+       "settings": { "down": "https://claude.ai", "up": "", "anticlockwise": "", "clockwise": "" } } },
+"6": { "label": "Kopieren", "plugin": { "uuid": "com.amansprojects.starterpack.inputsimulation",
+       "settings": { "down": "[k(ctrl,p), k(uni('c')), k(ctrl,r)]", "up": "", "anticlockwise": "", "clockwise": "" } } }
+```
+
+`down` läuft beim Drücken, `up` beim Loslassen. „Programm/Befehl starten“ führt `cmd /C …` im Benutzerordner aus; `file` schreibt die Ausgabe in eine Datei, `show` zeigt sie auf der Taste. „Eingabe simulieren“ verwendet die Schreibweise von OpenDeck (Bibliothek enigo): `t("Text")`, `k(Taste[,p|r])`, `k(uni('a'))`, `b(l|r|m)`, `m(x,y[,r])`, `s(Rasten[,h])`. `rotate`, `anticlockwise` und `clockwise` gelten in OpenDeck für Drehregler und werden nur mitgespeichert.
+
+Ältere Tasten im Format `{"type": "url", "url": …}` stellt BullDeck beim Start automatisch auf „Webseite öffnen“ im OpenDeck-Format um.
+
+Eingebaute Aktionen (`"type"`): `hotkey` (`"keys": "ctrl+shift+m"`), `page`, `back`, dazu nur über die Datei: `media` (`play_pause`, `next`, `prev`, `mute`, `vol_up`, `vol_down`), `text`, `run` (`"command"`, optional `"args"`), `focus` (`"process"`, `"launch"`), `brightness` (`"set"`/`"delta"`), `sleep`, `delay` (`"ms"`), `homeassistant` (`"service"`, `"data"`; URL/Token unter `"homeassistant"`), mehrere als Liste. In Listen ist auch `url` (`"url"`) möglich.
 
 **Gerät:** Das D6 (VID `3142`) wird automatisch erkannt, inklusive vertauschter Bildreihen. `BullDeckHost calibrate` prüft Ausrichtung und Reihenfolge; `rotate`, `flip_h`, `flip_v`, `image_map` und `key_map` passen sie an.
 
