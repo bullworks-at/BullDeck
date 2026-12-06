@@ -9,12 +9,6 @@ public sealed class Actions(DeckApp app, Config cfg)
 {
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
-    /// <summary>Für Tests austauschbar.</summary>
-    public static Action<string> PressCombo = Input.Combo;
-    public static Action<string> TypeText = Input.Type;
-    public static Action<ProcessStartInfo> Launch = psi => Process.Start(psi);
-    public static Func<string[], string?, bool> Activate = WindowFocus.Activate;
-
     public void Run(JsonNode? action)
     {
         if (action == null) return;
@@ -33,9 +27,9 @@ public sealed class Actions(DeckApp app, Config cfg)
         var type = (string?)a["type"];
         switch (type)
         {
-            case "hotkey": PressCombo(S(a, "keys")); break;
-            case "media": PressCombo(S(a, "key")); break;
-            case "text": TypeText(S(a, "text")); break;
+            case "hotkey": Input.Combo(S(a, "keys")); break;
+            case "media": Input.Combo(S(a, "key")); break;
+            case "text": Input.Type(S(a, "text")); break;
             case "run":
             {
                 var cmd = S(a, "command");
@@ -43,10 +37,10 @@ public sealed class Actions(DeckApp app, Config cfg)
                     ? new ProcessStartInfo(cmd, (string)args!) { UseShellExecute = true }
                     : new ProcessStartInfo("cmd.exe", $"/c start \"\" {cmd}") { UseShellExecute = false, CreateNoWindow = true };
                 if ((string?)a["cwd"] is { } cwd) psi.WorkingDirectory = cwd;
-                Launch(psi);
+                Process.Start(psi);
                 break;
             }
-            case "url": Launch(new ProcessStartInfo(S(a, "url")) { UseShellExecute = true }); break;
+            case "url": Process.Start(new ProcessStartInfo(S(a, "url")) { UseShellExecute = true }); break;
             case "page": app.ShowPage((string?)a["page"]); break;
             case "back": app.Back(); break;
             case "brightness": app.ChangeBrightness((int?)a["set"], (int?)a["delta"]); break;
@@ -64,12 +58,12 @@ public sealed class Actions(DeckApp app, Config cfg)
             {
                 // {"type":"focus","process":"ms-teams","title":"Teams","launch":"..."} – Prozessnamen mit | trennen
                 var names = S(a, "process").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (!Activate(names, (string?)a["title"]))
+                if (!WindowFocus.Activate(names, (string?)a["title"]))
                 {
                     if ((string?)a["launch"] is { } launch)
                     {
                         Log.Info($"Kein Fenster von {S(a, "process")} gefunden – starte {launch}");
-                        Launch(new ProcessStartInfo(launch) { UseShellExecute = true });
+                        Process.Start(new ProcessStartInfo(launch) { UseShellExecute = true });
                     }
                     else Log.Warn($"Kein Fenster von {S(a, "process")} gefunden");
                 }

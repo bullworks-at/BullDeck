@@ -6,7 +6,7 @@ public sealed class Deck : IDisposable
     static readonly HashSet<int> KnownVids = [0x3142, 0x5548, 0x6602, 0x6603, 0x0300, 0x0C00, 0x0A00, 0x1500, 0x0B00];
     static readonly string[] NameHints = ["stream", "dock", "fifine", "hotspot", "mirabox", "d6", "293"];
 
-    readonly IHidConnection _hid;
+    readonly WinHid.Connection _hid;
     readonly object _lock = new();
     readonly CancellationTokenSource _stop = new();
     Thread? _reader, _hb;
@@ -17,7 +17,7 @@ public sealed class Deck : IDisposable
     public int PacketSize => _hid.PacketSize;
     public int Vid { get; }
 
-    public Deck(IHidConnection hid, int vid = 0) { _hid = hid; Vid = vid; }
+    public Deck(WinHid.Connection hid, int vid = 0) { _hid = hid; Vid = vid; }
 
     /// <summary>fifine D6: Bildnummern sind zeilenweise vertauscht (untere Reihe = 1–5),
     /// Tastendrücke kommen dagegen normal (oben links = 1). Quelle: opendeck-ampgd6.</summary>

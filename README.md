@@ -42,10 +42,6 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 
 - [Teams Control](https://github.com/bullworks-at/teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
 
-## Tests
-
-`dotnet run --project tests -- .` runs the tests without hardware (a fake HID device and a small Python test plugin; needs Python with the `websockets` package).
-
 ## License and notices
 
 BullDeck is released under the [MIT License](LICENSE), © 2026 bullworks-at.

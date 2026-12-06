@@ -25,7 +25,6 @@ public sealed class KeyInstance
 public sealed partial class DeckApp
 {
     readonly string _configPath, _baseDir, _appDir, _dataDir, _cacheDir;
-    readonly Func<DeviceConfig, Deck> _open;
     readonly object _sync = new();
     readonly Stack<string> _history = new();
     readonly HashSet<int> _pressed = [];
@@ -44,17 +43,15 @@ public sealed partial class DeckApp
     public int Brightness { get; private set; }
     public bool Sleeping { get; private set; }
 
-    /// <param name="appDir">Programmordner: dort (und in „plugins“) liegen die Plugins und die GUI-Dateien.</param>
-    public DeckApp(string configPath, Func<DeviceConfig, Deck>? open = null, string? appDir = null)
+    public DeckApp(string configPath)
     {
         _configPath = Path.GetFullPath(configPath);
         _baseDir = Path.GetDirectoryName(_configPath)!;
-        _appDir = appDir ?? AppContext.BaseDirectory;
+        _appDir = AppContext.BaseDirectory;   // dort (und in „plugins“) liegen Plugins und GUI-Dateien
         _dataDir = Path.Combine(_baseDir, "bulldeck-data");
         MigrateOldDataDir(Path.Combine(_baseDir, "fdeck-data"), _dataDir);
         _cacheDir = Path.Combine(_dataDir, "cache");
         Directory.CreateDirectory(_cacheDir);
-        _open = open ?? (d => Deck.OpenFirst(d.Vid, d.Pid));
         Cfg = Config.Load(_configPath);
         _mtime = File.GetLastWriteTimeUtc(_configPath);
         _actions = new Actions(this, Cfg);
@@ -485,12 +482,12 @@ public sealed partial class DeckApp
         }),
     }.ToJsonString();
 
-    /// <summary>Server und Plugins starten (ohne Gerät – Tests und GUI funktionieren auch so).</summary>
+    /// <summary>Server und Plugins starten (ohne Gerät – die GUI funktioniert auch so).</summary>
     /// <summary>
     /// Früher hieß das Programm „fdeck“ und der Datenordner „fdeck-data“ (Plugin-Einstellungen wie der
     /// Home-Assistant-Token, Protokolle, Zwischenspeicher). Einmalig umbenennen, damit nichts verloren geht.
     /// </summary>
-    public static void MigrateOldDataDir(string oldDir, string newDir)
+    static void MigrateOldDataDir(string oldDir, string newDir)
     {
         if (!Directory.Exists(oldDir) || Directory.Exists(newDir)) return;
         // Ein übrig gebliebenes Edge der alten Version hält sonst Dateien im alten Ordner fest
@@ -529,7 +526,7 @@ public sealed partial class DeckApp
     {
         try
         {
-            var d = _open(Cfg.Device);
+            var d = Deck.OpenFirst(Cfg.Device.Vid, Cfg.Device.Pid);
             d.KeyEvent += OnKey;
             d.Init(Brightness);
             lock (_sync) { Deck = d; _shown.Clear(); }

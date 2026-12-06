@@ -30,11 +30,9 @@ public sealed class Updater
 
     public bool UpdateAvailable => LatestVersion != null && _assetUrl != null && Compare(LatestVersion, CurrentVersion) > 0;
 
-    /// <summary>Für die Tests: eigene Adresse statt api.github.com.</summary>
-    public string ApiUrl { get; init; } = $"https://api.github.com/repos/{Repo}/releases/latest";
-    public Func<HttpClient> HttpFactory { get; init; } = DefaultHttp;
+    const string ApiUrl = $"https://api.github.com/repos/{Repo}/releases/latest";
 
-    static HttpClient DefaultHttp()
+    static HttpClient CreateHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         h.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BullDeck", CurrentVersion));
@@ -73,7 +71,7 @@ public sealed class Updater
     {
         try
         {
-            using var http = HttpFactory();
+            using var http = CreateHttp();
             using var r = await http.GetAsync(ApiUrl);
             CheckedAt = DateTime.Now;
             if (r.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -118,7 +116,7 @@ public sealed class Updater
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(dir);
             var zip = Path.Combine(dir, $"BullDeck-{LatestVersion}.zip");
-            using (var http = HttpFactory())
+            using (var http = CreateHttp())
             using (var r = await http.GetAsync(_assetUrl, HttpCompletionOption.ResponseHeadersRead))
             {
                 r.EnsureSuccessStatusCode();

@@ -381,7 +381,7 @@ public sealed class PluginHost : IDisposable
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto"))
         { Log.Warn($"URL nicht geöffnet (nur http/https/mailto): {url}"); return; }
-        try { BullDeck.Actions.Launch(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception e) { Log.Error("URL öffnen: " + e.Message); }
     }
 

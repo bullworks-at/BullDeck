@@ -105,7 +105,6 @@ Eingebaute Aktionen (`"type"`): `url`, `hotkey` (`"keys": "ctrl+shift+m"`), `pag
 | `src/` | BullDeckHost.exe: Gerät (`WinHid`, `Deck`, `Protocol`), Darstellung (`Render`), Aktionen, `DeckApp` (Seiten, Plugin-Tasten), `GuiApi` (Schnittstelle), `Plugins` (Plugin-Host), `WebServer` |
 | `gui/` | Oberfläche (HTML/JS), wird von BullDeckHost.exe ausgeliefert |
 | `gui-app/` | BullDeck.exe |
-| `tests/` | Tests ohne Hardware, inkl. Test-Plugin: `dotnet run --project tests -- .` |
 
 ## Geräteprotokoll
 
