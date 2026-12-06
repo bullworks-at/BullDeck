@@ -8,7 +8,7 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 |---|---|
 | `BullDeckHost.exe` | läuft im Hintergrund: steuert das Deck, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 | `BullDeck.exe` | die Oberfläche (eigenes App-Fenster); startet `BullDeckHost.exe` bei Bedarf selbst |
-| `plugins\io.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/teams-control](https://github.com/bullworks-at/teams-control)) |
+| `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/teams-control](https://github.com/bullworks-at/teams-control)) |
 
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
 
@@ -66,7 +66,7 @@ SVG-Bilder rastert der Browser der Oberfläche; ist sie geschlossen, übernimmt 
 
 Teams Control ist ein eigenständiges Plugin im Stream-Deck-Format mit eigenem Repository: [bullworks-at/teams-control](https://github.com/bullworks-at/teams-control). Dort stehen Funktionen, Einstellungen und Grenzen.
 
-Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis steht in `bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin\teams-probe.log`.
+Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis steht in `bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\teams-probe.log`.
 
 ## config.json
 
@@ -79,7 +79,7 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
     "main": { "keys": {
       "1": { "label": "Teams", "bg": "#4b53bc", "action": { "type": "page", "page": "teams" } },
       "2": { "label": "Claude", "icon": "icons/user/claude.png", "action": { "type": "url", "url": "https://claude.ai" } },
-      "3": { "plugin": { "uuid": "io.github.bullworks-at.teamscontrol.mute", "settings": {} } }
+      "3": { "plugin": { "uuid": "com.github.bullworks-at.teamscontrol.mute", "settings": {} } }
     } }
   }
 }

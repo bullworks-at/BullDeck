@@ -149,13 +149,13 @@
       "keys": {
         "1": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.focus",
+            "uuid": "com.github.bullworks-at.teamscontrol.focus",
             "settings": {}
           }
         },
         "2": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.answer",
+            "uuid": "com.github.bullworks-at.teamscontrol.answer",
             "settings": {}
           }
         },
@@ -168,19 +168,19 @@
         },
         "6": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.mute",
+            "uuid": "com.github.bullworks-at.teamscontrol.mute",
             "settings": {}
           }
         },
         "7": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.camera",
+            "uuid": "com.github.bullworks-at.teamscontrol.camera",
             "settings": {}
           }
         },
         "8": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "uuid": "com.github.bullworks-at.teamscontrol.emoji",
             "settings": {
               "emoji": "👍"
             }
@@ -188,7 +188,7 @@
         },
         "9": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "uuid": "com.github.bullworks-at.teamscontrol.emoji",
             "settings": {
               "emoji": "❤️"
             }
@@ -196,7 +196,7 @@
         },
         "10": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "uuid": "com.github.bullworks-at.teamscontrol.emoji",
             "settings": {
               "emoji": "😂"
             }
@@ -204,7 +204,7 @@
         },
         "11": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.hand",
+            "uuid": "com.github.bullworks-at.teamscontrol.hand",
             "settings": {
               "emoji": "😊"
             }
@@ -212,7 +212,7 @@
         },
         "12": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "uuid": "com.github.bullworks-at.teamscontrol.reaction",
             "settings": {
               "reaction": "like",
               "emoji": "😮"
@@ -221,7 +221,7 @@
         },
         "13": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "uuid": "com.github.bullworks-at.teamscontrol.reaction",
             "settings": {
               "reaction": "love",
               "emoji": "😢"
@@ -230,7 +230,7 @@
         },
         "14": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "uuid": "com.github.bullworks-at.teamscontrol.reaction",
             "settings": {
               "reaction": "applause",
               "emoji": "🙏"
@@ -239,7 +239,7 @@
         },
         "15": {
           "plugin": {
-            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "uuid": "com.github.bullworks-at.teamscontrol.reaction",
             "settings": {
               "reaction": "laugh",
               "emoji": "🎉"

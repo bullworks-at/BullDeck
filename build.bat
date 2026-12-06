@@ -21,10 +21,10 @@ rem Teams Control ist ein eigenes Repository (github.com/bullworks-at/teams-cont
 rem Liegt es in plugins\teams, wird es gleich mitgebaut.
 if exist plugins\teams\TeamsControl.csproj (
   echo Baue Plugin Teams Control ...
-  dotnet publish plugins\teams\TeamsControl.csproj -c Release -o bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin
+  dotnet publish plugins\teams\TeamsControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin
   if errorlevel 1 goto fehler
-  if not exist bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin\manifest.json (
-    echo FEHLER: bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin\manifest.json fehlt nach dem Bauen.
+  if not exist bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\manifest.json (
+    echo FEHLER: bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\manifest.json fehlt nach dem Bauen.
     goto fehler
   )
 )
@@ -36,10 +36,10 @@ if not exist bin\gui\index.html (
 if not exist bin\config.json copy config.example.json bin\config.json >nul
 if exist icons xcopy /e /i /y /q icons bin\icons >nul
 
-for %%D in (bin\com.fdeck.teams.sdPlugin bin\plugins\com.fdeck.teams.sdPlugin bin\plugins\at.redtaurus.teamscontrol.sdPlugin) do (
+for %%D in (bin\com.fdeck.teams.sdPlugin bin\plugins\com.fdeck.teams.sdPlugin bin\plugins\at.redtaurus.teamscontrol.sdPlugin bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin) do (
   if exist %%D (
     echo HINWEIS: Altes Teams-Plugin %%D gefunden - bitte loeschen.
-    echo          Es heisst jetzt "Teams Control" und liegt in bin\plugins\io.github.bullworks-at.teamscontrol.sdPlugin.
+    echo          Es heisst jetzt "Teams Control" und liegt in bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin.
   )
 )
 echo.
