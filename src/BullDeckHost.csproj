@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -9,7 +9,7 @@
     <RootNamespace>BullDeck</RootNamespace>
     <Version>0.1.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- Läuft auch auf neueren Laufzeiten (z. B. .NET 9), wenn .NET 8 fehlt -->
+    <!-- Läuft auch auf neueren Laufzeiten (z. B. .NET 11), wenn .NET 10 fehlt -->
     <RollForward>Major</RollForward>
     <!-- Für Windows: dotnet publish -c Release (siehe README) -->
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>

@@ -344,7 +344,7 @@ Assert(Eq(W()[^1][1..13], "CRT\0\0CLE\0\0DC"), "Gerät abgemeldet");
 Console.WriteLine("Beenden OK");
 
 // 5. Teams als echtes Plugin (eigener Prozess), Teams simuliert ------------------------------------
-var teamsOut = Path.Combine(repo, "plugins", "teams", "bin", "Debug", "net8.0");
+var teamsOut = Path.Combine(repo, "plugins", "teams", "bin", "Debug", "net10.0");
 if (Directory.Exists(teamsOut))
 {
     var dir2 = Directory.CreateTempSubdirectory("teamscontrol-test").FullName;
