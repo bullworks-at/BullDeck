@@ -13,10 +13,13 @@ dotnet publish gui-app\BullDeck.csproj -c Release -o bin
 if errorlevel 1 goto fehler
 
 rem Teams Control ist ein eigenes Repository (github.com/bullworks-at/teams-control).
-rem Liegt es in plugins\teams, wird es gleich mitgebaut.
-if exist plugins\teams\TeamsControl.csproj (
+rem Liegt es neben diesem Ordner (..\teams-control) oder in plugins\teams, wird es gleich mitgebaut.
+set TEAMS=
+if exist ..\teams-control\TeamsControl.csproj set TEAMS=..\teams-control\TeamsControl.csproj
+if exist plugins\teams\TeamsControl.csproj set TEAMS=plugins\teams\TeamsControl.csproj
+if defined TEAMS (
   echo Baue Plugin Teams Control ...
-  dotnet publish plugins\teams\TeamsControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin
+  dotnet publish %TEAMS% -c Release -o bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin
   if errorlevel 1 goto fehler
   if not exist bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\manifest.json (
     echo FEHLER: bin\plugins\com.github.bullworks-at.teamscontrol.sdPlugin\manifest.json fehlt nach dem Bauen.
