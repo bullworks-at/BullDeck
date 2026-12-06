@@ -7,16 +7,6 @@ namespace BullDeck;
 public record HidInfo(string Path, int Vid, int Pid, ushort UsagePage, ushort Usage,
                       int InputLen, int OutputLen, string Manufacturer, string Product);
 
-/// <summary>Abstraktion, damit sich das Programm ohne Hardware testen lässt.</summary>
-public interface IHidConnection : IDisposable
-{
-    /// <summary>Nutzdatengröße eines Pakets ohne Report-ID (meist 512 oder 1024).</summary>
-    int PacketSize { get; }
-    void Write(byte[] report);
-    /// <summary>Blockiert bis Daten kommen; null = Gerät weg / geschlossen.</summary>
-    byte[]? Read();
-}
-
 /// <summary>Direkter Zugriff auf HID-Geräte über die Windows-API (hid.dll, SetupAPI).</summary>
 public static class WinHid
 {
@@ -106,9 +96,10 @@ public static class WinHid
         return list;
     }
 
-    public static IHidConnection Open(HidInfo info) => new Connection(info);
+    public static Connection Open(HidInfo info) => new(info);
 
-    sealed class Connection : IHidConnection
+    /// <summary>Offene Verbindung zu einem HID-Gerät.</summary>
+    public sealed class Connection : IDisposable
     {
         // Getrennte Handles: ein blockierendes ReadFile würde sonst Schreibzugriffe aufhalten.
         readonly SafeFileHandle _r, _w;
@@ -125,6 +116,7 @@ public static class WinHid
             if (_r.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
+        /// <summary>Nutzdatengröße eines Pakets ohne Report-ID (meist 512 oder 1024).</summary>
         public int PacketSize => _outLen - 1;
 
         public void Write(byte[] report)
@@ -134,6 +126,7 @@ public static class WinHid
                 throw new IOException("HID-Schreibfehler", new Win32Exception(Marshal.GetLastWin32Error()));
         }
 
+        /// <summary>Blockiert bis Daten kommen; null = Gerät weg / geschlossen.</summary>
         public byte[]? Read()
         {
             var buf = new byte[Math.Max(_inLen, 64)];

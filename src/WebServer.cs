@@ -147,7 +147,7 @@ public sealed class WebServer : IDisposable
 
     /// <summary>
     /// Schutz vor fremden Webseiten: Browser schicken bei POST und WebSockets immer ihre Herkunft (Origin) mit.
-    /// Erlaubt sind die eigene Oberfläche und Programme ohne Origin (Plugins, Tests).
+    /// Erlaubt sind die eigene Oberfläche und Programme ohne Origin (Plugins).
     /// </summary>
     public static bool SameOrigin(HttpRequest r, int port)
     {
