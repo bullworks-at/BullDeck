@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>BullDeckHost</AssemblyName>
+    <RootNamespace>BullDeck</RootNamespace>
+    <Version>0.1.0</Version>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Läuft auch auf neueren Laufzeiten (z. B. .NET 9), wenn .NET 8 fehlt -->
+    <RollForward>Major</RollForward>
+    <!-- Für Windows: dotnet publish -c Release (siehe README) -->
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ExcludeFromSingleFile: sonst packt PublishSingleFile die Dateien in die .exe und sie fehlen im Ordner -->
+    <None Include="..\config.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Link="config.example.json" />
+    <None Include="..\gui\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" LinkBase="gui" />
+    <!-- Teams ist jetzt ein eigenes Plugin (plugins\teams). Alte Kopien hier nicht mehr mitbauen. -->
+    <Compile Remove="TeamsClient.cs;TeamsUia.cs;Uia.cs;Warning.cs" />
+  </ItemGroup>
+</Project>

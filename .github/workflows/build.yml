@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/BullDeckHost.csproj -c Release -o out/BullDeck
+          dotnet publish gui-app/BullDeck.csproj -c Release -o out/BullDeck
+          Copy-Item LICENSE, README.md out/BullDeck/
+          if (-not (Test-Path out/BullDeck/gui/index.html)) { throw "gui/index.html fehlt im Ergebnis" }
+          Get-ChildItem out/BullDeck -Filter *.pdb | Remove-Item
+          Compress-Archive -Path out/BullDeck/* -DestinationPath BullDeck-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BullDeck-win-x64
+          path: BullDeck-win-x64.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" BullDeck-win-x64.zip --title "BullDeck ${{ github.ref_name }}" --generate-notes

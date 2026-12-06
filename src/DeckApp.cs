@@ -1,0 +1,586 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace BullDeck;
+
+/// <summary>Eine Plugin-Aktion auf einer sichtbaren Taste (Stream Deck nennt das „Kontext“).</summary>
+public sealed class KeyInstance
+{
+    public required string Context, Page;
+    public required int Pos;
+    public required PluginAction Action;
+    public JsonObject Settings = new();
+    public int State;
+    public readonly Dictionary<int, string?> Titles = new(), Images = new();   // je Zustand (−1 = alle)
+    public string? Flash;          // "ok" / "alert" kurz anzeigen
+    public long FlashUntil;
+    public bool Appeared;
+}
+
+/// <summary>
+/// Herzstück: aktuelle Seite, Tasten (eingebaute Aktionen und Plugin-Aktionen), Gerät, Plugins, GUI.
+/// Alle Änderungen am Zustand laufen unter _sync.
+/// </summary>
+public sealed partial class DeckApp
+{
+    readonly string _configPath, _baseDir, _appDir, _dataDir, _cacheDir;
+    readonly Func<DeviceConfig, Deck> _open;
+    readonly object _sync = new();
+    readonly Stack<string> _history = new();
+    readonly HashSet<int> _pressed = [];
+    readonly Dictionary<int, string> _shown = new();          // was zuletzt auf dem Gerät war (je Position)
+    readonly Dictionary<int, int> _version = new();           // für die GUI-Vorschau
+    readonly Dictionary<string, KeyInstance> _instances = new();
+    DateTime _mtime, _lastActivity = DateTime.Now;
+    Actions _actions;
+    bool _deckErrorLogged;
+
+    public Config Cfg { get; private set; }
+    public Deck? Deck { get; private set; }
+    public PluginHost Plugins { get; }
+    public WebServer? Server { get; private set; }
+    public string Page { get; private set; }
+    public int Brightness { get; private set; }
+    public bool Sleeping { get; private set; }
+
+    /// <param name="appDir">Programmordner: dort (und in „plugins“) liegen die Plugins und die GUI-Dateien.</param>
+    public DeckApp(string configPath, Func<DeviceConfig, Deck>? open = null, string? appDir = null)
+    {
+        _configPath = Path.GetFullPath(configPath);
+        _baseDir = Path.GetDirectoryName(_configPath)!;
+        _appDir = appDir ?? AppContext.BaseDirectory;
+        _dataDir = Path.Combine(_baseDir, "bulldeck-data");
+        MigrateOldDataDir(Path.Combine(_baseDir, "fdeck-data"), _dataDir);
+        _cacheDir = Path.Combine(_dataDir, "cache");
+        Directory.CreateDirectory(_cacheDir);
+        _open = open ?? (d => Deck.OpenFirst(d.Vid, d.Pid));
+        Cfg = Config.Load(_configPath);
+        _mtime = File.GetLastWriteTimeUtc(_configPath);
+        _actions = new Actions(this, Cfg);
+        Page = Cfg.StartPage;
+        Brightness = Cfg.Device.Brightness;
+        Plugins = new PluginHost(_dataDir);
+    }
+
+    // ------------------------------------------------------------------ Positionen
+
+    int ImageForPos(int pos) => Deck.Maps(Cfg.Device, Deck?.Vid ?? 0).images is { } m ? m[pos - 1] : pos;
+    int? PosForKey(int hw)
+    {
+        if (Cfg.Device.KeyMap is not { } km) return hw >= 1 && hw <= Cfg.Device.Keys ? hw : null;
+        int i = Array.IndexOf(km, hw);
+        return i >= 0 ? i + 1 : null;
+    }
+
+    public JsonObject? KeySpec(int pos) => Cfg.GetKey(Page, pos);
+
+    static string ContextFor(string page, int pos) =>
+        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{page}\n{pos}")))[..32];
+
+    KeyInstance? InstanceAt(int pos) => _instances.Values.FirstOrDefault(i => i.Pos == pos && i.Page == Page);
+
+    JsonObject Coordinates(int pos) => new() { ["column"] = (pos - 1) % Cfg.Device.Cols, ["row"] = (pos - 1) / Cfg.Device.Cols };
+
+    JsonObject InstancePayload(KeyInstance i) => new()
+    {
+        ["settings"] = i.Settings.DeepClone(), ["coordinates"] = Coordinates(i.Pos),
+        ["controller"] = "Keypad", ["state"] = i.State, ["isInMultiAction"] = false,
+    };
+
+    JsonObject Event(string ev, KeyInstance i, JsonNode? payload = null) => new()
+    {
+        ["event"] = ev, ["action"] = i.Action.Uuid, ["context"] = i.Context,
+        ["device"] = PluginHost.DeviceId, ["payload"] = payload ?? InstancePayload(i),
+    };
+
+    // ------------------------------------------------------------------ Plugin-Instanzen
+
+    /// <summary>Plugin-Tasten der aktuellen Seite anmelden (willAppear) bzw. abmelden (willDisappear).</summary>
+    void SyncInstances()
+    {
+        var wanted = new Dictionary<string, (int pos, PluginAction act, JsonObject settings)>();
+        for (int pos = 1; pos <= Cfg.Device.Keys; pos++)
+        {
+            if (KeySpec(pos)?["plugin"] is not JsonObject pl || (string?)pl["uuid"] is not { } au) continue;
+            if (!Plugins.Actions.TryGetValue(au, out var act)) continue;
+            wanted[ContextFor(Page, pos)] = (pos, act, pl["settings"] as JsonObject ?? new JsonObject());
+        }
+        foreach (var (ctx, inst) in _instances.ToList())
+            if (!wanted.TryGetValue(ctx, out var w) || w.act != inst.Action)
+            {
+                if (inst.Appeared) Plugins.Send(inst.Action.Plugin, Event("willDisappear", inst));
+                _instances.Remove(ctx);
+            }
+        foreach (var (ctx, w) in wanted)
+        {
+            if (_instances.TryGetValue(ctx, out var inst)) { inst.Settings = (JsonObject)w.settings.DeepClone(); continue; }
+            inst = new KeyInstance { Context = ctx, Page = Page, Pos = w.pos, Action = w.act, Settings = (JsonObject)w.settings.DeepClone() };
+            _instances[ctx] = inst;
+            Appear(inst);
+        }
+    }
+
+    void Appear(KeyInstance inst)
+    {
+        if (!inst.Action.Plugin.Running || inst.Appeared) return;
+        inst.Appeared = true;
+        Plugins.Send(inst.Action.Plugin, Event("willAppear", inst));
+    }
+
+    void OnPluginConnected(Plugin p)
+    {
+        lock (_sync)
+            foreach (var inst in _instances.Values.Where(i => i.Action.Plugin == p)) { inst.Appeared = false; Appear(inst); }
+        NotifyGui(new JsonObject { ["event"] = "plugins" });
+    }
+
+    Plugin? PluginOfContext(string ctx) { lock (_sync) return _instances.TryGetValue(ctx, out var i) ? i.Action.Plugin : null; }
+
+    /// <summary>Nachricht eines Plugins oder seines Property Inspectors zu einer Taste.</summary>
+    void OnContextMessage(string ctx, JsonObject m, bool fromInspector)
+    {
+        lock (_sync)
+        {
+            if (!_instances.TryGetValue(ctx, out var inst)) return;
+            var ev = (string?)m["event"];
+            var payload = m["payload"];
+            int? st = payload?["state"] is JsonValue sv && sv.TryGetValue<int>(out var s) ? s : null;
+            switch (ev)
+            {
+                case "setSettings":
+                    inst.Settings = payload as JsonObject is { } ps ? (JsonObject)ps.DeepClone() : new JsonObject();
+                    if (KeySpec(inst.Pos)?["plugin"] is JsonObject pl) { pl["settings"] = inst.Settings.DeepClone(); SaveConfig(); }
+                    var dr = Event("didReceiveSettings", inst);
+                    if (fromInspector) Plugins.Send(inst.Action.Plugin, dr); else Plugins.SendToInspector(ctx, dr);
+                    break;
+                case "getSettings":
+                    var gr = Event("didReceiveSettings", inst);
+                    if (fromInspector) Plugins.SendToInspector(ctx, gr); else Plugins.Send(inst.Action.Plugin, gr);
+                    break;
+                case "setTitle":
+                    inst.Titles[st ?? -1] = (string?)payload?["title"];
+                    if (st == null) foreach (var k in inst.Titles.Keys.Where(k => k >= 0).ToList()) inst.Titles.Remove(k);
+                    RenderKeys([inst.Pos]);
+                    break;
+                case "setImage":
+                    inst.Images[st ?? -1] = StoreImage(inst.Action.Plugin, (string?)payload?["image"]);
+                    if (st == null) foreach (var k in inst.Images.Keys.Where(k => k >= 0).ToList()) inst.Images.Remove(k);
+                    RenderKeys([inst.Pos]);
+                    break;
+                case "setState":
+                    inst.State = Math.Clamp(st ?? 0, 0, Math.Max(0, inst.Action.States.Count - 1));
+                    RenderKeys([inst.Pos]);
+                    break;
+                case "showOk":
+                case "showAlert":
+                    inst.Flash = ev == "showOk" ? "ok" : "alert";
+                    inst.FlashUntil = Environment.TickCount64 + 1200;
+                    RenderKeys([inst.Pos]);
+                    var pos = inst.Pos;
+                    Task.Delay(1300).ContinueWith(_ => { lock (_sync) { inst.Flash = null; if (_instances.ContainsValue(inst)) RenderKeys([pos]); } });
+                    break;
+                case "sendToPropertyInspector":
+                    Plugins.SendToInspector(ctx, Event("sendToPropertyInspector", inst, payload?.DeepClone()));
+                    break;
+                case "sendToPlugin":
+                    Plugins.Send(inst.Action.Plugin, Event("sendToPlugin", inst, payload?.DeepClone()));
+                    break;
+                default:
+                    Log.Debug($"Plugin-Ereignis {ev} wird nicht unterstützt");
+                    break;
+            }
+        }
+    }
+
+    void OnInspectorChanged(string ctx, bool open)
+    {
+        lock (_sync)
+            if (_instances.TryGetValue(ctx, out var inst))
+                Plugins.Send(inst.Action.Plugin, new JsonObject
+                {
+                    ["event"] = open ? "propertyInspectorDidAppear" : "propertyInspectorDidDisappear",
+                    ["action"] = inst.Action.Uuid, ["context"] = ctx, ["device"] = PluginHost.DeviceId,
+                });
+    }
+
+    // ------------------------------------------------------------------ Bilder
+
+    /// <summary>
+    /// Bild aus setImage ablegen. Rückgabe: Dateipfad, "svg:&lt;hash&gt;" (wird von der GUI gerastert) oder null (Standardbild).
+    /// </summary>
+    string? StoreImage(Plugin p, string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return null;
+        byte[]? bytes = null; string ext = ".png"; string? svg = null;
+        if (image.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            int comma = image.IndexOf(',');
+            if (comma < 0) return null;
+            var meta = image[5..comma].ToLowerInvariant(); var data = image[(comma + 1)..];
+            bool b64 = meta.Contains(";base64");
+            if (meta.StartsWith("image/svg"))
+                svg = b64 ? Encoding.UTF8.GetString(Convert.FromBase64String(data)) : Uri.UnescapeDataString(data);
+            else
+            {
+                try { bytes = b64 ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(Uri.UnescapeDataString(data)); }
+                catch (FormatException) { Log.Warn($"{p.Name}: Bilddaten ungültig"); return null; }
+                ext = meta.StartsWith("image/jpeg") || meta.StartsWith("image/jpg") ? ".jpg" : meta.StartsWith("image/gif") ? ".gif" : meta.StartsWith("image/bmp") ? ".bmp" : ".png";
+            }
+        }
+        else if (image.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase) || image.TrimStart().StartsWith("<?xml"))
+            svg = image;
+        else
+            return ResolvePluginImage(p, image);       // Pfad relativ zum Plugin
+
+        if (svg != null) return SvgRef(svg);
+        var hash = Convert.ToHexString(SHA1.HashData(bytes!))[..24];
+        var file = Path.Combine(_cacheDir, hash + ext);
+        if (!File.Exists(file)) File.WriteAllBytes(file, bytes!);
+        return file;
+    }
+
+    readonly Dictionary<string, string> _pendingSvg = new();
+
+    /// <summary>SVG kann GDI+ nicht zeichnen – die GUI rastert es (Browser) und schickt ein PNG zurück.</summary>
+    string SvgRef(string svg)
+    {
+        var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(svg)))[..24];
+        if (!File.Exists(Path.Combine(_cacheDir, "svg-" + hash + ".png")) && !_pendingSvg.ContainsKey(hash))
+        {
+            _pendingSvg[hash] = svg;
+            RequestRaster(hash, svg);
+        }
+        return "svg:" + hash;
+    }
+
+    /// <summary>Bild aus dem Plugin-Ordner (Manifest-Angaben ohne Endung: @2x.png bevorzugt).</summary>
+    string? ResolvePluginImage(Plugin p, string? rel)
+    {
+        if (string.IsNullOrWhiteSpace(rel)) return null;
+        var basePath = Path.GetFullPath(Path.Combine(p.Dir, rel.Replace('/', Path.DirectorySeparatorChar)));
+        if (!basePath.StartsWith(Path.GetFullPath(p.Dir), StringComparison.OrdinalIgnoreCase)) return null;
+        var hasExt = Path.HasExtension(basePath) && Path.GetExtension(basePath).Length <= 5;
+        var cands = hasExt ? new[] { basePath } : new[] { basePath + "@2x.png", basePath + ".png", basePath + ".jpg", basePath + "@2x.jpg", basePath + ".svg", basePath + "@2x.svg" };
+        foreach (var c in cands)
+        {
+            if (!File.Exists(c)) continue;
+            if (c.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return SvgRef(File.ReadAllText(c));
+            return c;
+        }
+        return null;
+    }
+
+    string? Materialize(string? img)
+    {
+        if (img == null || !img.StartsWith("svg:")) return img;
+        var f = Path.Combine(_cacheDir, "svg-" + img[4..] + ".png");
+        return File.Exists(f) ? f : null;
+    }
+
+    // ------------------------------------------------------------------ Darstellung
+
+    /// <summary>Was auf einer Taste zu sehen ist (eingebaute Aktion: Konfiguration; Plugin: Bild/Titel des Plugins).</summary>
+    public JsonObject? Look(int pos)
+    {
+        var raw = KeySpec(pos);
+        if (raw?["plugin"] is not JsonObject pl) return raw;
+        var r = new JsonObject { ["bg"] = (string?)raw["bg"] ?? "#000000", ["title_overlay"] = true };
+        foreach (var k in new[] { "fg", "font_size", "title_align" }) if (raw[k] != null) r[k] = raw[k]!.DeepClone();
+        var inst = InstanceAt(pos);
+        if (inst == null)
+        {
+            // Plugin fehlt oder ist nicht installiert
+            r["label"] = (string?)raw["label"] ?? (Plugins.Actions.ContainsKey((string?)pl["uuid"] ?? "") ? "" : "Plugin\nfehlt");
+            if ((string?)raw["icon"] is { } ic) r["icon"] = ic;
+            return r;
+        }
+        if (inst.Flash != null && Environment.TickCount64 < inst.FlashUntil)
+            return new JsonObject { ["bg"] = inst.Flash == "ok" ? "#2e7d32" : "#c62828", ["label"] = inst.Flash == "ok" ? "✔" : "!", ["font_size"] = 40 };
+        var stDef = inst.Action.States.Count > inst.State ? inst.Action.States[inst.State] : null;
+        var icon = (string?)raw["icon"]
+                   ?? Materialize(inst.Images.TryGetValue(inst.State, out var si) ? si : inst.Images.TryGetValue(-1, out var ai) ? ai : ResolvePluginImage(inst.Action.Plugin, stDef?.Image ?? inst.Action.Icon));
+        if (icon != null) r["icon"] = icon;
+        var title = (string?)raw["label"]
+                    ?? (inst.Titles.TryGetValue(inst.State, out var t) ? t : inst.Titles.TryGetValue(-1, out var ta) ? ta : stDef?.Title);
+        if (stDef?.ShowTitle != false && !string.IsNullOrEmpty(title)) r["label"] = title;
+        if (r["fg"] == null && stDef?.TitleColor is { } tc) r["fg"] = tc;
+        return r;
+    }
+
+    static string Sig(JsonObject? e) =>
+        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align" }.Select(k => e[k]?.ToJsonString() ?? ""));
+
+    /// <summary>Tasten neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
+    void RenderKeys(IEnumerable<int> positions, bool force = false)
+    {
+        var changed = new List<int>();
+        foreach (var pos in positions)
+        {
+            if (pos < 1 || pos > Cfg.Device.Keys) continue;
+            var look = Look(pos);
+            var sig = Sig(look);
+            if (!force && _shown.TryGetValue(pos, out var old) && old == sig) continue;
+            _shown[pos] = sig;
+            _version[pos] = _version.GetValueOrDefault(pos) + 1;
+            changed.Add(pos);
+            if (Deck != null && !Sleeping)
+                try { Deck.SetImage(ImageForPos(pos), Render.KeyJpeg(look, Cfg.Device, _baseDir), flush: false); }
+                catch (Exception e) { Log.Error("Gerät: " + e.Message); }
+        }
+        if (changed.Count > 0 && Deck != null && !Sleeping)
+            try { Deck.Flush(); } catch (Exception e) { Log.Error("Gerät: " + e.Message); }
+        if (changed.Count > 0) NotifyGui(new JsonObject { ["event"] = "keys", ["page"] = Page, ["changed"] = new JsonArray(changed.Select(p => (JsonNode)p).ToArray()) });
+    }
+
+    public void RenderPage()
+    {
+        lock (_sync)
+        {
+            SyncInstances();
+            RenderKeys(Enumerable.Range(1, Cfg.Device.Keys), force: true);
+        }
+        Log.Info($"Seite '{Page}' angezeigt");
+        NotifyGui(new JsonObject { ["event"] = "page", ["page"] = Page });
+    }
+
+    public void ShowPage(string? name)
+    {
+        lock (_sync)
+        {
+            if (name == null || !Cfg.HasPage(name)) { Log.Error($"Seite '{name}' existiert nicht"); return; }
+            if (name != Page) _history.Push(Page);
+            Page = name;
+        }
+        RenderPage();
+    }
+
+    public void Back()
+    {
+        lock (_sync)
+        {
+            if (_history.Count == 0) { if (Page == Cfg.StartPage) return; Page = Cfg.StartPage; }
+            else Page = _history.Pop();
+        }
+        RenderPage();
+    }
+
+    public void ChangeBrightness(int? set, int? delta)
+    {
+        Brightness = Math.Clamp(set ?? Brightness + (delta ?? 0), 0, 100);
+        Deck?.SetBrightness(Brightness);
+    }
+
+    public void ToggleSleep()
+    {
+        if (Sleeping) WakeUp();
+        else { Sleeping = true; Deck?.Sleep(); }
+    }
+
+    void WakeUp()
+    {
+        Sleeping = false;
+        Deck?.Wake();
+        Deck?.SetBrightness(Brightness);
+        RenderPage();
+    }
+
+    // ------------------------------------------------------------------ Tasten
+
+    void OnKey(int hw, int state)
+    {
+        _lastActivity = DateTime.Now;
+        if (Sleeping) { if (state != 0) WakeUp(); return; }
+        // Neuere Firmware: 1 = gedrückt, 0 = losgelassen. Ältere meldet nur einen Druck.
+        bool down, up;
+        lock (_pressed)
+        {
+            if (state == 1) { _pressed.Add(hw); down = true; up = false; }
+            else if (_pressed.Remove(hw)) { down = false; up = true; }
+            else { down = up = true; }
+        }
+        var pos = PosForKey(hw);
+        Log.Info($"Taste hw={hw} pos={pos?.ToString() ?? "-"} zustand={state}");
+        if (pos is int p) Press(p, down, up);
+    }
+
+    /// <summary>Taste auslösen (vom Gerät oder aus der GUI).</summary>
+    public void Press(int pos, bool down = true, bool up = true)
+    {
+        lock (_sync)
+        {
+            var spec = KeySpec(pos);
+            if (spec?["plugin"] != null)
+            {
+                var inst = InstanceAt(pos);
+                if (inst == null || !inst.Action.Plugin.Running) { Log.Warn($"Taste {pos}: Plugin nicht verbunden"); return; }
+                if (down) Plugins.Send(inst.Action.Plugin, Event("keyDown", inst));
+                if (up)
+                {
+                    Plugins.Send(inst.Action.Plugin, Event("keyUp", inst));
+                    if (inst.Action.States.Count == 2 && !inst.Action.DisableAutomaticStates)
+                    {
+                        inst.State = 1 - inst.State;     // Stream Deck schaltet Mehrfach-Zustände selbst um
+                        RenderKeys([pos]);
+                    }
+                }
+                return;
+            }
+            if (down) _actions.Run(spec?["action"]);
+        }
+    }
+
+    // ------------------------------------------------------------------ Konfiguration
+
+    void SaveConfig()
+    {
+        File.WriteAllText(_configPath, Cfg.ToJson());
+        _mtime = File.GetLastWriteTimeUtc(_configPath);
+    }
+
+    void MaybeReload()
+    {
+        DateTime m;
+        try { m = File.GetLastWriteTimeUtc(_configPath); } catch (IOException) { return; }
+        if (m == _mtime) return;
+        _mtime = m;
+        try
+        {
+            Thread.Sleep(150); // Editor fertig schreiben lassen
+            var n = Config.Load(_configPath);
+            lock (_sync)
+            {
+                Cfg = n;
+                _actions = new Actions(this, n);
+                if (!n.HasPage(Page)) { Page = n.StartPage; _history.Clear(); }
+            }
+            Log.Info("Konfiguration neu geladen");
+            RenderPage();
+        }
+        catch (Exception e) { Log.Error($"config.json fehlerhaft, behalte alte: {e.Message}"); }
+    }
+
+    // ------------------------------------------------------------------ Start
+
+    string InfoJson(Plugin p) => new JsonObject
+    {
+        ["application"] = new JsonObject
+        {
+            ["font"] = "", ["language"] = "de", ["platform"] = OperatingSystem.IsWindows() ? "windows" : "linux",
+            ["platformVersion"] = Environment.OSVersion.Version.ToString(), ["version"] = "6.6.0",
+        },
+        ["plugin"] = new JsonObject { ["uuid"] = p.Uuid, ["version"] = p.Version },
+        ["devicePixelRatio"] = 2,
+        ["colors"] = new JsonObject
+        {
+            ["buttonPressedBackgroundColor"] = "#303030FF", ["buttonPressedBorderColor"] = "#646464FF",
+            ["buttonPressedTextColor"] = "#969696FF", ["disabledColor"] = "#F7821B59",
+            ["highlightColor"] = "#F7821BFF", ["mouseDownColor"] = "#CF6304FF",
+        },
+        ["devices"] = new JsonArray(new JsonObject
+        {
+            ["id"] = PluginHost.DeviceId, ["name"] = "BullDeck", ["type"] = 0,
+            ["size"] = new JsonObject { ["columns"] = Cfg.Device.Cols, ["rows"] = Cfg.Device.Rows },
+        }),
+    }.ToJsonString();
+
+    /// <summary>Server und Plugins starten (ohne Gerät – Tests und GUI funktionieren auch so).</summary>
+    /// <summary>
+    /// Früher hieß das Programm „fdeck“ und der Datenordner „fdeck-data“ (Plugin-Einstellungen wie der
+    /// Home-Assistant-Token, Protokolle, Zwischenspeicher). Einmalig umbenennen, damit nichts verloren geht.
+    /// </summary>
+    public static void MigrateOldDataDir(string oldDir, string newDir)
+    {
+        if (!Directory.Exists(oldDir) || Directory.Exists(newDir)) return;
+        // Ein übrig gebliebenes Edge der alten Version hält sonst Dateien im alten Ordner fest
+        ChildProcesses.KillLeftovers("msedge", Path.Combine(oldDir, "edge-"));
+        for (int i = 0; i < 10; i++)
+        {
+            try { Directory.Move(oldDir, newDir); Log.Info($"Datenordner übernommen: {oldDir} → {newDir}"); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(300); }
+        }
+        Log.Warn($"Alter Datenordner {oldDir} ist gesperrt und wurde nicht übernommen – Plugin-Einstellungen bitte neu eintragen oder den Ordner später von Hand in {Path.GetFileName(newDir)} umbenennen.");
+    }
+
+    public void StartServices(int? port = null)
+    {
+        Log.ToFile(Path.Combine(_dataDir, "logs", "bulldeck.log"));
+        ChildProcesses.BindToThisProcess();
+        ChildProcesses.KillLeftovers("msedge", Path.Combine(_dataDir, "edge-"));
+        PluginHost.Rows = Cfg.Device.Rows; PluginHost.Cols = Cfg.Device.Cols;
+        Server = new WebServer(port ?? Cfg.GuiPort);
+        Server.OnRequest = HandleHttp;
+        Server.OnWebSocket = ws => { if (ws.Path.StartsWith("/gui")) ServeGui(ws); else Plugins.Serve(ws); };
+        Log.Info($"Oberfläche/Plugin-Schnittstelle: http://127.0.0.1:{Server.Port}/");
+        Plugins.Port = Server.Port;
+        Plugins.InfoJson = InfoJson;
+        Plugins.PluginConnected = OnPluginConnected;
+        Plugins.ContextMessage = OnContextMessage;
+        Plugins.InspectorChanged = OnInspectorChanged;
+        Plugins.PluginOfContext = PluginOfContext;
+        Plugins.Discover(_appDir, Path.Combine(_appDir, "plugins"));
+        Plugins.StartAll();
+        RenderPage();
+    }
+
+    bool TryOpenDeck()
+    {
+        try
+        {
+            var d = _open(Cfg.Device);
+            d.KeyEvent += OnKey;
+            d.Init(Brightness);
+            lock (_sync) { Deck = d; _shown.Clear(); }
+            RenderPage();
+            d.Start(Cfg.Device.HeartbeatSeconds);
+            _deckErrorLogged = false;
+            NotifyGui(new JsonObject { ["event"] = "deck", ["connected"] = true });
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (!_deckErrorLogged) { Log.Error($"Deck nicht verfügbar: {e.Message} – versuche es weiter"); _deckErrorLogged = true; }
+            return false;
+        }
+    }
+
+    public void Run(CancellationToken external = default, int? port = null)
+    {
+        try { StartServices(port); }
+        catch (System.Net.Sockets.SocketException e)
+        {
+            Log.Error($"Port {port ?? Cfg.GuiPort} belegt – läuft BullDeck schon? ({e.Message})");
+            return;
+        }
+        Log.Info("Läuft. Beenden mit Strg+C.");
+        try
+        {
+            while (!external.IsCancellationRequested)
+            {
+                if (Deck == null) TryOpenDeck();
+                var deck = Deck;
+                using var both = deck != null ? CancellationTokenSource.CreateLinkedTokenSource(external, deck.Stopping) : CancellationTokenSource.CreateLinkedTokenSource(external);
+                while (!both.Token.WaitHandle.WaitOne(1000))
+                {
+                    MaybeReload();
+                    var idle = Cfg.Device.SleepAfterMinutes;
+                    if (idle > 0 && !Sleeping && DateTime.Now - _lastActivity > TimeSpan.FromMinutes(idle)) ToggleSleep();
+                    if (Deck == null && TryOpenDeck()) break;
+                }
+                if (deck != null && deck.Stopping.IsCancellationRequested && !external.IsCancellationRequested)
+                {
+                    lock (_sync) Deck = null;
+                    deck.Dispose();
+                    NotifyGui(new JsonObject { ["event"] = "deck", ["connected"] = false });
+                }
+            }
+        }
+        finally
+        {
+            lock (_sync) foreach (var i in _instances.Values.Where(i => i.Appeared)) Plugins.Send(i.Action.Plugin, Event("willDisappear", i));
+            Plugins.Dispose();
+            Server?.Dispose();
+            Deck?.Dispose();
+        }
+    }
+}

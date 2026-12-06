@@ -1,0 +1,52 @@
+# BullDeck
+
+*[Deutsche Version](README.de.md)*
+
+BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro deck (15 keys, MiraBox "StreamDock" family). It replaces the vendor software and runs **Stream Deck / OpenDeck plugins**.
+
+| Program | What it does |
+|---|---|
+| `BullDeck.exe` | The editor window. Starts the background host when needed. |
+| `BullDeckHost.exe` | Runs in the background: talks to the deck over USB, runs the plugins, serves the editor. |
+
+## Features
+
+- **Editor:** right-click a key to assign an action. *Standard* actions (open a link, keyboard shortcut, sub-page, back) are always at the top; below them every installed plugin lists its actions. Set a label, an icon and a background per key, drag keys to move them, double-click to try them.
+- **Plugins in the Stream Deck format** (`*.sdPlugin` folders with `manifest.json`), so many existing Stream Deck and OpenDeck plugins work. Import `.streamDeckPlugin` / `.zip` files by dropping them onto the window, update and delete them under *Manage plugins*.
+- Plugins can be native programs, Node.js scripts or HTML pages (run in a hidden Microsoft Edge). Property inspectors (plugin settings pages) appear in the editor.
+- Live updates: deck and editor always show the same page; changes are saved to `config.json` immediately.
+- Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (see `config.example.json`).
+
+Not supported: dials and touch strips (the D6 has none), multi-actions, profile switching by plugins, and OpenDeck device plugins.
+
+## Requirements
+
+- Windows 10 or 11
+- .NET 8 runtime or newer
+- Microsoft Edge (for the editor window and for HTML plugins); Node.js only for Node.js plugins
+
+## Build and run
+
+1. Install a .NET SDK 8 or newer, e.g. `winget install Microsoft.DotNet.SDK.9`.
+2. Run `build.bat`. The result is in `bin\`.
+3. Start `bin\BullDeck.exe` (or `start.bat`). For autostart, put a shortcut to `bin\BullDeck.exe --background` into `shell:startup`.
+
+Close the vendor software first, otherwise the deck is busy. If the deck is not plugged in, BullDeck keeps retrying; the editor works anyway.
+
+Plugins are loaded from `bin\plugins\` (and from folders next to `BullDeckHost.exe`). Logs are in `bin\bulldeck-data\logs\`.
+
+For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe list --all` shows all HID devices and `BullDeckHost.exe calibrate` checks key order and image orientation.
+
+## Plugins by the same author
+
+- [Teams Control](https://github.com/bullworks-at/teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
+
+## Tests
+
+`dotnet run --project tests -- .` runs the tests without hardware (a fake HID device and a small Python test plugin; needs Python with the `websockets` package).
+
+## License and notices
+
+BullDeck is released under the [MIT License](LICENSE), © 2026 bullworks-at.
+
+BullDeck is an independent project and is not affiliated with, endorsed or sponsored by fifine, MiraBox or Elgato. "fifine", "Stream Deck" and other names are trademarks of their respective owners and are used only to describe the supported hardware and plugin format. The device protocol was determined solely for interoperability; BullDeck contains no code or files from the vendor software.

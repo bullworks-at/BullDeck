@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BullDeck – SVG-Rasterung</title>
+<!-- Läuft unsichtbar, wenn kein GUI-Fenster offen ist: rastert SVG-Bilder von Plugins für das Deck. -->
+<script>
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/gui-raster`);
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.event !== "rasterize") return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = 288;
+      c.getContext("2d").drawImage(img, 0, 0, 288, 288);
+      ws.send(JSON.stringify({ event: "raster", id: m.id, png: c.toDataURL("image/png").split(",")[1] }));
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(m.svg);
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+connect();
+</script>

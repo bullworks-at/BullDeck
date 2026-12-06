@@ -1,0 +1,296 @@
+{
+  "device": {
+    "vid": null,
+    "pid": null,
+    "packet_size": "auto",
+    "brightness": 80,
+    "rows": 3,
+    "cols": 5,
+    "image_size": 100,
+    "rotate": 180,
+    "flip_h": false,
+    "flip_v": false,
+    "key_map": null,
+    "heartbeat_s": 10,
+    "sleep_after_min": 0
+  },
+  "gui_port": 28196,
+  "homeassistant": {
+    "url": "http://homeassistant.local:8123",
+    "token": "LANGLEBIGES_ZUGRIFFSTOKEN_HIER"
+  },
+  "start_page": "main",
+  "pages": {
+    "main": {
+      "keys": {
+        "1": {
+          "label": "Teams",
+          "bg": "#4b53bc",
+          "action": {
+            "type": "page",
+            "page": "teams"
+          }
+        },
+        "2": {
+          "label": "Home\nAssistant",
+          "bg": "#03a9f4",
+          "font_size": 15,
+          "action": {
+            "type": "page",
+            "page": "homeassistant"
+          }
+        },
+        "3": {
+          "label": "Weiter",
+          "bg": "#1e3a5f",
+          "action": {
+            "type": "media",
+            "key": "next"
+          }
+        },
+        "4": {
+          "label": "Leiser",
+          "bg": "#1e3a5f",
+          "action": {
+            "type": "media",
+            "key": "vol_down"
+          }
+        },
+        "5": {
+          "label": "Lauter",
+          "bg": "#1e3a5f",
+          "action": {
+            "type": "media",
+            "key": "vol_up"
+          }
+        },
+        "6": {
+          "label": "Rechner",
+          "bg": "#2d4a22",
+          "action": {
+            "type": "run",
+            "command": "calc"
+          }
+        },
+        "7": {
+          "label": "Explorer",
+          "bg": "#2d4a22",
+          "action": {
+            "type": "hotkey",
+            "keys": "win+e"
+          }
+        },
+        "8": {
+          "label": "Sperren",
+          "bg": "#5a1e1e",
+          "action": {
+            "type": "hotkey",
+            "keys": "win+l"
+          }
+        },
+        "9": {
+          "label": "Mic\nstumm",
+          "bg": "#5a1e1e",
+          "action": {
+            "type": "hotkey",
+            "keys": "ctrl+shift+m"
+          }
+        },
+        "10": {
+          "label": "Smart\nHome",
+          "bg": "#3b2a5c",
+          "action": {
+            "type": "page",
+            "page": "homeassistant"
+          }
+        },
+        "11": {
+          "label": "Claude",
+          "bg": "#333333",
+          "action": {
+            "type": "url",
+            "url": "https://claude.ai"
+          }
+        },
+        "12": {
+          "label": "Gruß",
+          "bg": "#333333",
+          "action": {
+            "type": "text",
+            "text": "Liebe Grüße\n"
+          }
+        },
+        "13": {
+          "label": "Hell −",
+          "bg": "#444444",
+          "action": {
+            "type": "brightness",
+            "delta": -20
+          }
+        },
+        "14": {
+          "label": "Hell +",
+          "bg": "#444444",
+          "action": {
+            "type": "brightness",
+            "delta": 20
+          }
+        },
+        "15": {
+          "label": "Display\naus",
+          "bg": "#000000",
+          "action": {
+            "type": "sleep"
+          }
+        }
+      }
+    },
+    "teams": {
+      "keys": {
+        "1": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.focus",
+            "settings": {}
+          }
+        },
+        "2": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.answer",
+            "settings": {}
+          }
+        },
+        "5": {
+          "label": "← Zurück",
+          "bg": "#333333",
+          "action": {
+            "type": "back"
+          }
+        },
+        "6": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.mute",
+            "settings": {}
+          }
+        },
+        "7": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.camera",
+            "settings": {}
+          }
+        },
+        "8": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "settings": {
+              "emoji": "👍"
+            }
+          }
+        },
+        "9": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "settings": {
+              "emoji": "❤️"
+            }
+          }
+        },
+        "10": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.emoji",
+            "settings": {
+              "emoji": "😂"
+            }
+          }
+        },
+        "11": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.hand",
+            "settings": {
+              "emoji": "😊"
+            }
+          }
+        },
+        "12": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "settings": {
+              "reaction": "like",
+              "emoji": "😮"
+            }
+          }
+        },
+        "13": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "settings": {
+              "reaction": "love",
+              "emoji": "😢"
+            }
+          }
+        },
+        "14": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "settings": {
+              "reaction": "applause",
+              "emoji": "🙏"
+            }
+          }
+        },
+        "15": {
+          "plugin": {
+            "uuid": "io.github.bullworks-at.teamscontrol.reaction",
+            "settings": {
+              "reaction": "laugh",
+              "emoji": "🎉"
+            }
+          }
+        }
+      }
+    },
+    "homeassistant": {
+      "keys": {
+        "1": {
+          "label": "Wohnz.\nLicht",
+          "bg": "#7a5c00",
+          "action": {
+            "type": "homeassistant",
+            "service": "light.toggle",
+            "data": {
+              "entity_id": "light.wohnzimmer"
+            }
+          }
+        },
+        "2": {
+          "label": "Aquarium",
+          "bg": "#00546b",
+          "action": {
+            "type": "homeassistant",
+            "service": "light.toggle",
+            "data": {
+              "entity_id": "light.aquarium"
+            }
+          }
+        },
+        "3": {
+          "label": "Alles\naus",
+          "bg": "#5a1e1e",
+          "action": {
+            "type": "homeassistant",
+            "service": "light.turn_off",
+            "data": {
+              "entity_id": "all"
+            }
+          }
+        },
+        "15": {
+          "label": "← Zurück",
+          "bg": "#333333",
+          "action": {
+            "type": "back"
+          }
+        }
+      }
+    }
+  }
+}

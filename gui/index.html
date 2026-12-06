@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BullDeck</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='6' width='28' height='20' rx='4' fill='%232B2E34'/%3E%3Cg fill='%23F0A400'%3E%3Crect x='6' y='10' width='5' height='5' rx='1'/%3E%3Crect x='13.5' y='10' width='5' height='5' rx='1'/%3E%3Crect x='21' y='10' width='5' height='5' rx='1'/%3E%3Crect x='6' y='17' width='5' height='5' rx='1'/%3E%3Crect x='13.5' y='17' width='5' height='5' rx='1'/%3E%3Crect x='21' y='17' width='5' height='5' rx='1'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bench: #E8EAED;        /* Arbeitsbereich */
+    --panel: #F6F7F9;
+    --body: #2B2E34;         /* Gerätekörper */
+    --body-edge: #1E2025;
+    --ink: #1D2025;
+    --muted: #5C6470;
+    --line: #CDD1D7;
+    --led: #F0A400;          /* Auswahl – wie die Beleuchtung des Decks */
+    --led-soft: rgba(240, 164, 0, .28);
+    --danger: #B3261E;
+    --ok: #2E7D32;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --key: clamp(64px, 8.4vw, 104px);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; font: 14px/1.45 var(--font); color: var(--ink); background: var(--bench);
+    display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Kopfzeile: wo bin ich im Deck? */
+  header {
+    display: flex; align-items: center; gap: 14px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .brand { font: 600 17px/1 var(--font-display); letter-spacing: -.01em; margin-right: 6px; }
+  .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .crumbs select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 240px; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  }
+  .btn:hover { border-color: #AEB4BC; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--body); border-color: var(--body); color: #fff; }
+  .btn.danger { color: var(--danger); }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #9AA1AB; }
+  .dot.on { background: var(--ok); }
+  .dot.off { background: var(--danger); }
+
+  main { display: grid; grid-template-columns: 1fr minmax(320px, 400px); min-height: 0; }
+  .stage { display: grid; place-items: center; padding: 28px; overflow: auto; }
+
+  /* Das Gerät */
+  .device {
+    background: linear-gradient(180deg, #34383F 0%, var(--body) 22%, var(--body) 100%);
+    border: 1px solid var(--body-edge); border-radius: 22px; padding: 22px 26px 26px;
+    box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 18px 40px -18px rgba(20,22,26,.55), 0 2px 4px rgba(20,22,26,.25);
+  }
+  .grid { display: grid; gap: 14px; }
+  .key {
+    width: var(--key); height: var(--key); padding: 0; border-radius: 10px; cursor: pointer; position: relative;
+    border: 1px solid #0F1013; background: #050506;
+    box-shadow: 0 3px 0 #15171A, 0 4px 8px rgba(0,0,0,.35);
+    transition: transform .08s ease, box-shadow .08s ease;
+  }
+  .key img { width: 100%; height: 100%; border-radius: 9px; display: block; pointer-events: none; }
+  .key:active { transform: translateY(2px); box-shadow: 0 1px 0 #15171A; }
+  .key.selected { outline: 3px solid var(--led); outline-offset: 3px; box-shadow: 0 0 22px 4px var(--led-soft), 0 3px 0 #15171A; }
+  .key.drop { outline: 2px dashed var(--led); outline-offset: 3px; }
+  .key .badge {
+    position: absolute; right: -6px; top: -6px; background: var(--danger); color: #fff; border-radius: 9px;
+    font-size: 11px; padding: 1px 6px; pointer-events: none;
+  }
+  .hint { margin-top: 18px; color: var(--muted); text-align: center; max-width: 520px; }
+  .offline-note { margin-top: 10px; color: var(--danger); text-align: center; }
+
+  /* Bearbeiten */
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
+  .pane { padding: 20px 22px 28px; }
+  .pane h2 { font: 600 19px/1.25 var(--font-display); margin: 0 0 2px; }
+  .pane .sub { color: var(--muted); margin: 0 0 18px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-weight: 600; margin-bottom: 5px; }
+  .field .help { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  .field input[type=text], .field input[type=url], .field textarea, .field select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  }
+  .field textarea { resize: vertical; min-height: 54px; }
+  .field textarea.code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; min-height: 150px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .iconbox { width: 52px; height: 52px; border-radius: 8px; background: #050506; display: grid; place-items: center; overflow: hidden; flex: none; }
+  .iconbox img { max-width: 100%; max-height: 100%; }
+  .iconbox.none { background: transparent; border: 1px dashed #AEB4BC; color: var(--muted); font-size: 11px; text-align: center; line-height: 1.2; }
+  .recorder { font-family: Consolas, "Cascadia Mono", monospace; }
+  .recorder.listening { border-color: var(--led) !important; box-shadow: 0 0 0 3px var(--led-soft); }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+  .saved { color: var(--ok); font-size: 12.5px; min-height: 18px; }
+  .pi-frame { width: 100%; border: 0; border-top: 1px solid var(--line); background: #2D2D2D; flex: 1; min-height: 360px; }
+  .pi-title { padding: 10px 22px; font-weight: 600; border-top: 1px solid var(--line); }
+  .empty-pane { padding: 28px 22px; color: var(--muted); }
+  .empty-pane strong { color: var(--ink); }
+
+  /* Plugin-Leiste */
+  footer { display: flex; gap: 18px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
+  footer .pl { display: inline-flex; gap: 6px; align-items: center; }
+  a.plink { color: inherit; text-decoration: underline; text-decoration-color: #9AA0A8; text-underline-offset: 2px; }
+  a.plink:hover { color: var(--ink); text-decoration-color: currentColor; }
+  a.plink:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; border-radius: 2px; }
+  footer .err { color: var(--danger); }
+
+  /* Kontextmenü */
+  .menu {
+    position: fixed; z-index: 50; min-width: 210px; padding: 5px; background: #fff; border: 1px solid var(--line);
+    border-radius: 8px; box-shadow: 0 10px 28px -8px rgba(20,22,26,.35);
+  }
+  .menu[hidden] { display: none; }
+  .mi {
+    position: relative; display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border: 0;
+    background: none; border-radius: 5px; text-align: left; cursor: pointer;
+  }
+  .mi:hover, .mi:focus-visible, .mi.open { background: #EEF0F3; outline: none; }
+  .mi img { width: 20px; height: 20px; border-radius: 4px; background: #2B2E34; object-fit: contain; }
+  .mi .ph { width: 20px; height: 20px; flex: none; }
+  .mi .arrow { margin-left: auto; color: var(--muted); }
+  .mi.danger { color: var(--danger); }
+  .sep { height: 1px; background: var(--line); margin: 5px 2px; }
+  .mi > .menu { position: absolute; left: calc(100% - 4px); top: -6px; display: none; }
+  .mi.open > .menu { display: block; }
+  .mi .off { margin-left: 6px; color: var(--danger); font-size: 12px; }
+
+  /* Plugins verwalten */
+  footer .manage { margin-left: auto; flex: none; }
+  dialog.plugins {
+    width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
+  }
+  dialog.plugins::backdrop { background: rgba(30,32,37,.35); }
+  .dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+  .dlg-head h2 { font: 600 19px/1.25 var(--font-display); margin: 0; }
+  .dlg-head .btn:last-child { margin-left: auto; }
+  .dlg-body { padding: 14px 20px 20px; overflow: auto; max-height: calc(100vh - 160px); }
+  .dropzone {
+    border: 1.5px dashed #AEB4BC; border-radius: 10px; padding: 14px 16px; display: flex; align-items: center; gap: 14px;
+    background: #fff; margin-bottom: 14px;
+  }
+  .dropzone.over, body.filedrag .dropzone { border-color: var(--led); box-shadow: 0 0 0 3px var(--led-soft); }
+  .dropzone p { margin: 0; color: var(--muted); }
+  .dropzone .btn { white-space: nowrap; flex: none; }
+  .msg { min-height: 20px; margin: -4px 0 10px; }
+  .msg.ok { color: var(--ok); }
+  .msg.bad { color: var(--danger); }
+  .plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .plist li { padding: 12px 14px; border-top: 1px solid var(--line); }
+  .plist li:first-child { border-top: 0; }
+  .prow { display: flex; gap: 12px; align-items: center; }
+  .prow img { width: 36px; height: 36px; border-radius: 7px; background: var(--body); object-fit: contain; flex: none; }
+  .prow .ph { width: 36px; height: 36px; border-radius: 7px; background: var(--body); flex: none; }
+  .pinfo { min-width: 0; flex: 1; }
+  .pinfo strong { display: block; }
+  .pinfo .meta { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pinfo .err { color: var(--danger); font-size: 12.5px; }
+  .confirm { margin: 10px 0 0 48px; padding: 10px 12px; border-radius: 8px; background: #FBEDEC; }
+  .confirm p { margin: 0 0 8px; }
+  .confirm label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  body.filedrag::after {
+    content: "Plugin-Datei hier loslassen zum Importieren"; position: fixed; inset: 12px; z-index: 100; pointer-events: none;
+    display: grid; place-items: center; border: 2px dashed var(--led); border-radius: 16px;
+    background: rgba(232,234,237,.82); font: 600 18px var(--font-display); color: var(--ink);
+  }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) { .key { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">BullDeck</span>
+  <div class="crumbs">
+    <button class="btn" id="back" title="Zurück zur vorherigen Seite">Zurück</button>
+    <label for="page" class="sr">Seite</label>
+    <select id="page" title="Seite / Untermenü öffnen"></select>
+  </div>
+  <div class="status" id="status"><span class="dot"></span><span>Verbinde …</span></div>
+</header>
+
+<main>
+  <section class="stage">
+    <div>
+      <div class="device"><div class="grid" id="grid" role="grid" aria-label="Tasten des Decks"></div></div>
+      <p class="hint">Rechtsklick auf eine Taste: belegen. Ziehen: verschieben. Doppelklick: auslösen bzw. Untermenü öffnen.</p>
+      <p class="offline-note" id="offline" hidden></p>
+    </div>
+  </section>
+  <aside id="side"></aside>
+</main>
+
+<footer id="plugins"></footer>
+
+<div class="menu" id="menu" hidden role="menu"></div>
+<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp" hidden>
+<input type="file" id="pluginFile" accept=".streamDeckPlugin,.zip" multiple hidden>
+
+<dialog class="plugins" id="pluginDlg" aria-labelledby="pluginDlgTitle">
+  <div class="dlg-head">
+    <h2 id="pluginDlgTitle">Plugins</h2>
+    <button class="btn" id="pluginDlgClose">Schließen</button>
+  </div>
+  <div class="dlg-body">
+    <div class="dropzone" id="dropzone">
+      <button class="btn primary" id="importBtn">Plugin importieren …</button>
+      <p>Datei <b>.streamDeckPlugin</b> oder <b>.zip</b> wählen oder hierher ziehen. Eine neuere Version ersetzt die vorhandene; die Tasten bleiben belegt.</p>
+    </div>
+    <div class="msg" id="pluginMsg" role="status"></div>
+    <ul class="plist" id="plist"></ul>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+
+let S = null;              // Zustand vom Host
+let selected = null;       // gewählte Taste (Position)
+let piContext = null;      // gerade geladene Einstellungsseite
+let ws = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function load() {
+  S = await api("/api/state");
+  render();
+}
+
+function keyOf(pos) { return S.keys[pos - 1]; }
+
+// ------------------------------------------------------------ Gerät
+function renderDeck() {
+  const grid = $("#grid");
+  grid.style.gridTemplateColumns = `repeat(${S.deck.cols}, var(--key))`;
+  if (grid.children.length !== S.keys.length) {
+    grid.replaceChildren(...S.keys.map(k => {
+      const b = h("button", { class: "key", "data-pos": k.pos, role: "gridcell", draggable: "true" }, h("img", { alt: "" }));
+      b.addEventListener("click", () => select(k.pos));
+      b.addEventListener("dblclick", () => activate(+b.dataset.pos));
+      b.addEventListener("contextmenu", e => { e.preventDefault(); select(+b.dataset.pos); openMenu(+b.dataset.pos, e.clientX, e.clientY); });
+      b.addEventListener("keydown", e => {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          e.preventDefault(); const r = b.getBoundingClientRect(); select(+b.dataset.pos); openMenu(+b.dataset.pos, r.left + 20, r.top + 20);
+        }
+      });
+      b.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", b.dataset.pos));
+      b.addEventListener("dragover", e => { e.preventDefault(); b.classList.add("drop"); });
+      b.addEventListener("dragleave", () => b.classList.remove("drop"));
+      b.addEventListener("drop", async e => {
+        e.preventDefault(); b.classList.remove("drop");
+        const from = +e.dataTransfer.getData("text/plain"), to = +b.dataset.pos;
+        if (from && from !== to) { S = await api("/api/move", { from, to }); selected = to; render(); }
+      });
+      return b;
+    }));
+  }
+  for (const k of S.keys) {
+    const b = grid.children[k.pos - 1];
+    const img = b.querySelector("img");
+    const src = `/img/key/${k.pos}?v=${k.version}&p=${encodeURIComponent(S.page)}`;
+    if (img.getAttribute("src") !== src) img.src = src;
+    b.classList.toggle("selected", k.pos === selected);
+    b.setAttribute("aria-label", `Taste ${k.pos}: ${describe(k)}`);
+    b.querySelector(".badge")?.remove();
+    if (k.missing) b.append(h("span", { class: "badge" }, "Plugin fehlt"));
+  }
+}
+
+function describe(k) {
+  if (k.kind === "empty") return "leer";
+  const label = k.spec?.label ? `„${k.spec.label.replace(/\n/g, " ")}“ – ` : "";
+  return label + (k.type || "Beschriftung");
+}
+
+function renderHeader() {
+  const sel = $("#page");
+  sel.replaceChildren(...S.pages.map(p => h("option", { value: p, selected: p === S.page }, p === S.startPage ? `${p} (Start)` : p)));
+  $("#back").disabled = !S.canBack;
+  const st = $("#status");
+  st.replaceChildren(h("span", { class: "dot " + (S.deck.connected ? "on" : "off") }), h("span", {}, S.deck.connected ? "Deck verbunden" : "Deck nicht verbunden"));
+  const off = $("#offline");
+  off.hidden = S.deck.connected;
+  off.textContent = S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die fifine-App beendet? Du kannst trotzdem alles einrichten.";
+}
+
+function renderPlugins() {
+  const f = $("#plugins");
+  const manage = h("button", { class: "btn manage", onclick: openPluginDlg }, "Plugins verwalten …");
+  if (!S.plugins.length) f.replaceChildren(h("span", {}, "Keine Plugins installiert."), manage);
+  else f.replaceChildren(h("span", {}, "Plugins:"), ...S.plugins.map(p => h("span", { class: "pl", title: p.error || "" },
+    h("span", { class: "dot " + (p.running ? "on" : "off") }), pluginName(p), p.error ? h("span", { class: "err" }, `– ${p.error}`) : null)), manage);
+  if ($("#pluginDlg").open) renderPluginList();
+}
+
+// Name des Plugins – mit Link zur Herstellerseite, wenn das Manifest eine hat (öffnet im Standardbrowser)
+function pluginName(p) {
+  if (!p.url) return p.name;
+  return h("a", { class: "plink", href: p.url, title: `Webseite: ${p.url}`,
+    onclick: e => { e.preventDefault(); api("/api/plugin/website", { uuid: p.uuid }).catch(() => window.open(p.url, "_blank", "noopener")); } }, p.name);
+}
+
+// ------------------------------------------------------------ Plugins verwalten
+let confirmUuid = null;
+function openPluginDlg() { confirmUuid = null; setPluginMsg(""); renderPluginList(); $("#pluginDlg").showModal(); }
+function setPluginMsg(text, kind = "") { const m = $("#pluginMsg"); m.textContent = text; m.className = "msg " + kind; }
+
+function renderPluginList() {
+  const list = $("#plist");
+  if (!S.plugins.length) {
+    list.replaceChildren(h("li", {}, h("p", { class: "sub", style: "margin:0" }, "Noch keine Plugins. Importiere eins oder lege einen Ordner „…sdPlugin“ in den Ordner „plugins“ neben BullDeckHost.exe.")));
+    return;
+  }
+  list.replaceChildren(...S.plugins.map(p => {
+    const uses = p.keys === 1 ? "1 Taste" : `${p.keys} Tasten`;
+    const meta = [`Version ${p.version}`, p.author, p.keys ? `auf ${uses}` : "nicht belegt"].filter(Boolean).join(", ");
+    const status = p.error ? h("div", { class: "err" }, p.error) : !p.running ? h("div", { class: "err" }, "läuft nicht") : null;
+    const li = h("li", {}, h("div", { class: "prow" },
+      h("img", { src: p.icon, alt: "", onerror: function () { this.replaceWith(h("span", { class: "ph" })); } }),
+      h("div", { class: "pinfo" }, h("strong", {}, pluginName(p)), h("div", { class: "meta", title: p.folder }, meta), status),
+      h("button", { class: "btn danger", "aria-expanded": confirmUuid === p.uuid ? "true" : "false",
+        onclick: () => { confirmUuid = confirmUuid === p.uuid ? null : p.uuid; renderPluginList(); } }, "Löschen …")));
+    if (confirmUuid === p.uuid) {
+      const clear = h("input", { type: "checkbox", checked: p.keys > 0 });
+      li.append(h("div", { class: "confirm" },
+        h("p", {}, `„${p.name}“ wird beendet und sein Ordner gelöscht.`),
+        p.keys ? h("label", {}, clear, `Die ${uses} mit diesem Plugin leeren`) : null,
+        h("div", { class: "row" },
+          h("button", { class: "btn primary", onclick: () => deletePlugin(p, clear.checked) }, "Plugin löschen"),
+          h("button", { class: "btn", onclick: () => { confirmUuid = null; renderPluginList(); } }, "Abbrechen"))));
+    }
+    return li;
+  }));
+}
+
+async function deletePlugin(p, clearKeys) {
+  setPluginMsg(`Lösche „${p.name}“ …`);
+  try {
+    S = await api("/api/plugin/delete", { uuid: p.uuid, clearKeys });
+    confirmUuid = null;
+    render();
+    setPluginMsg(S.deleted.folderDeleted ? `„${p.name}“ gelöscht.` : `„${p.name}“ ist entfernt, aber der Ordner ist noch gesperrt. Nach einem Neustart von BullDeck nochmal löschen.`,
+      S.deleted.folderDeleted ? "ok" : "bad");
+  } catch (e) { setPluginMsg(e.message, "bad"); }
+}
+
+async function importPlugins(files) {
+  files = [...files].filter(f => /\.(streamdeckplugin|zip)$/i.test(f.name));
+  if (!files.length) { setPluginMsg("Bitte eine Datei .streamDeckPlugin oder .zip wählen.", "bad"); return; }
+  for (const f of files) {
+    setPluginMsg(`Importiere ${f.name} …`);
+    const r = await fetch(`/api/plugin/import?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    if (!r.ok) { setPluginMsg(`${f.name}: ${await r.text()}`, "bad"); return; }
+    S = await r.json();
+    render();
+    const im = S.imported;
+    if (im.error) setPluginMsg(`„${im.name}“ ${im.replaced ? "aktualisiert" : "installiert"}, startet aber nicht: ${im.error}`, "bad");
+    else setPluginMsg(`„${im.name}“ ${im.replaced ? "aktualisiert" : "installiert"}. Rechtsklick auf eine Taste zeigt seine Aktionen.`, "ok");
+  }
+}
+
+$("#pluginDlgClose").addEventListener("click", () => $("#pluginDlg").close());
+$("#importBtn").addEventListener("click", () => { const i = $("#pluginFile"); i.value = ""; i.click(); });
+$("#pluginFile").addEventListener("change", e => importPlugins(e.target.files));
+
+// Plugin-Datei irgendwo ins Fenster ziehen
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add("filedrag"); } });
+window.addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("filedrag"); } });
+window.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("drop", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("filedrag");
+  if (!$("#pluginDlg").open) openPluginDlg();
+  importPlugins(e.dataTransfer.files);
+});
+
+function render() { renderHeader(); renderDeck(); renderPanel(); renderPlugins(); }
+
+// ------------------------------------------------------------ Bearbeiten
+let saveTimer = null;
+function saveSoon(pos, spec, delay = 450) {
+  clearTimeout(saveTimer);
+  const note = $("#savednote"); if (note) note.textContent = "";
+  saveTimer = setTimeout(() => save(pos, spec), delay);
+}
+async function save(pos, spec) {
+  clearTimeout(saveTimer);
+  S = await api("/api/key", { pos, spec });
+  renderDeck(); renderHeader();
+  const note = $("#savednote"); if (note) note.textContent = "Gespeichert";
+}
+
+function select(pos) {
+  if (selected === pos) return;
+  selected = pos;
+  renderDeck(); renderPanel();
+}
+
+async function activate(pos) {
+  const k = keyOf(pos);
+  if (k.spec?.action?.type === "page" && k.spec.action.page) { S = await api("/api/open", { page: k.spec.action.page }); selected = null; render(); }
+  else if (k.kind !== "empty") await api("/api/press", { pos });
+}
+
+function field(labelText, input, help) {
+  const id = "f" + Math.random().toString(36).slice(2);
+  input.id = id;
+  return h("div", { class: "field" }, h("label", { for: id }, labelText), input, help ? h("div", { class: "help" }, help) : null);
+}
+
+function renderPanel() {
+  const side = $("#side");
+  if (!selected) {
+    piContext = null;
+    side.replaceChildren(h("div", { class: "empty-pane" },
+      h("p", {}, h("strong", {}, "Keine Taste gewählt.")),
+      h("p", {}, "Klicke eine Taste an, um sie zu bearbeiten, oder klicke mit der rechten Maustaste, um ihr eine Aktion zu geben.")));
+    return;
+  }
+  const k = keyOf(selected);
+  const spec = structuredClone(k.spec || {});
+  const pos = selected;
+  // Plugin-Einstellungsseite nicht neu laden, solange es dieselbe Taste/Aktion ist
+  const keepPi = k.kind === "plugin" && k.context && k.context === piContext && side.querySelector("iframe");
+  const pane = h("div", { class: "pane" });
+  pane.append(h("h2", {}, `Taste ${pos}`), h("p", { class: "sub" }, k.kind === "empty" ? "Leer – Rechtsklick, um eine Aktion zu wählen" : (k.type || "Nur Beschriftung")));
+
+  // Aussehen: Anzeigetext, Icon, Hintergrund
+  const label = h("textarea", { rows: 2, placeholder: k.kind === "plugin" ? "Titel des Plugins verwenden" : "z. B. Teams" });
+  label.value = spec.label ?? "";
+  label.addEventListener("input", () => { spec.label = label.value; saveSoon(pos, spec); });
+  pane.append(field("Anzeigetext", label, "Neue Zeile mit Enter."));
+
+  const iconBox = h("div", { class: "iconbox" + (spec.icon ? "" : " none") });
+  if (spec.icon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1`, alt: "" }));
+  else iconBox.append(k.kind === "plugin" ? "vom Plugin" : "kein Icon");
+  const pick = h("button", { class: "btn", onclick: () => chooseIcon(pos, spec) }, spec.icon ? "Anderes Icon …" : "Icon wählen …");
+  const rm = spec.icon ? h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Entfernen") : null;
+  pane.append(h("div", { class: "field" }, h("label", {}, "Icon"), h("div", { class: "row" }, iconBox, pick, rm),
+    spec.icon ? h("div", { class: "help" }, spec.icon) : null));
+
+  const bg = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(spec.bg || "") ? spec.bg : "#000000" });
+  bg.addEventListener("input", () => { spec.bg = bg.value; saveSoon(pos, spec, 250); });
+  const bgReset = h("button", { class: "btn", onclick: () => { delete spec.bg; save(pos, spec).then(renderPanel); } }, "Standard");
+  pane.append(h("div", { class: "field" }, h("label", {}, "Hintergrund"), h("div", { class: "row" }, bg, bgReset)));
+
+  pane.append(h("hr"));
+  const t = Array.isArray(spec.action) ? "multi" : spec.action?.type;
+  if (k.kind === "plugin") {
+    const pl = S.plugins.find(p => p.actions.some(a => a.uuid === spec.plugin.uuid));
+    pane.append(h("p", { class: "sub" }, pl ? `Aktion „${pl.actions.find(a => a.uuid === spec.plugin.uuid).name}“ aus ${pl.name}` : `Plugin fehlt: ${spec.plugin.uuid}`));
+    if (pl && !pl.running) pane.append(h("p", { class: "offline-note" }, `${pl.name} läuft nicht${pl.error ? ": " + pl.error : "."}`));
+  } else if (t === "url") {
+    const url = h("input", { type: "url", placeholder: "https://…", value: spec.action.url ?? "" });
+    url.addEventListener("input", () => { spec.action.url = url.value.trim(); saveSoon(pos, spec); });
+    pane.append(field("Adresse", url, "Wird im Standardbrowser geöffnet."));
+  } else if (t === "hotkey") {
+    const rec = h("input", { type: "text", class: "recorder", value: spec.action.keys ?? "", placeholder: "Klicken und Tasten drücken" });
+    rec.addEventListener("focus", () => rec.classList.add("listening"));
+    rec.addEventListener("blur", () => rec.classList.remove("listening"));
+    rec.addEventListener("keydown", e => {
+      if (e.key === "Tab") return;
+      e.preventDefault();
+      const combo = comboOf(e);
+      if (combo) { rec.value = combo; spec.action.keys = combo; saveSoon(pos, spec, 200); }
+    });
+    rec.addEventListener("input", () => { spec.action.keys = rec.value.trim(); saveSoon(pos, spec); });
+    pane.append(field("Shortcut", rec, "Ins Feld klicken und die Kombination drücken. Was Windows abfängt (z. B. Win+L), hier eintippen: win+l, ctrl+shift+m, f13, play_pause …"));
+  } else if (t === "page") {
+    const open = h("button", { class: "btn primary", onclick: () => activate(pos) }, `„${spec.action.page}“ öffnen`);
+    pane.append(h("div", { class: "field" }, h("label", {}, "Untermenü"), h("div", { class: "row" }, open),
+      h("div", { class: "help" }, "Im Untermenü liegt oben links eine Zurück-Taste. Doppelklick auf diese Taste öffnet es ebenfalls.")));
+  } else if (t === "back") {
+    pane.append(h("p", { class: "sub" }, "Geht zur vorherigen Seite zurück."));
+  } else if (t) {
+    const code = h("textarea", { class: "code", spellcheck: "false" });
+    code.value = JSON.stringify(spec.action, null, 2);
+    const err = h("div", { class: "help" });
+    code.addEventListener("input", () => {
+      try { spec.action = JSON.parse(code.value); err.textContent = ""; saveSoon(pos, spec, 700); }
+      catch { err.textContent = "Kein gültiges JSON – wird noch nicht gespeichert."; }
+    });
+    pane.append(h("div", { class: "field" }, h("label", {}, "Aktion (aus config.json)"), code, err));
+  }
+
+  const actions = h("div", { class: "row" });
+  if (k.kind !== "empty") actions.append(h("button", { class: "btn", onclick: () => api("/api/press", { pos }) }, "Auslösen"));
+  if (k.kind !== "empty") actions.append(h("button", { class: "btn danger", onclick: () => clearKey(pos) }, "Taste leeren"));
+  pane.append(actions, h("div", { class: "saved", id: "savednote" }));
+
+  if (keepPi) {
+    side.replaceChild(pane, side.querySelector(".pane"));
+    return;
+  }
+  side.replaceChildren(pane);
+  piContext = null;
+  if (k.kind === "plugin" && k.hasPi && k.context) loadInspector(pos, k.context, side);
+}
+
+async function loadInspector(pos, context, side) {
+  let info;
+  try { info = await api(`/api/pi?pos=${pos}`); } catch { return; }
+  if (selected !== pos) return;
+  piContext = context;
+  const frame = h("iframe", { class: "pi-frame", src: info.url, title: "Einstellungen des Plugins" });
+  frame.addEventListener("load", () => {
+    const w = frame.contentWindow;
+    let tries = 0;
+    const connect = () => {
+      try {
+        if (typeof w.connectOpenActionSocket === "function") w.connectOpenActionSocket(info.port, info.context, "registerPropertyInspector", info.info, info.actionInfo);
+        else if (typeof w.connectElgatoStreamDeckSocket === "function") w.connectElgatoStreamDeckSocket(info.port, info.context, "registerPropertyInspector", info.info, info.actionInfo);
+        else if (tries++ < 100) setTimeout(connect, 50);
+      } catch (e) { console.error(e); }
+    };
+    connect();
+  });
+  side.append(h("div", { class: "pi-title" }, "Einstellungen"), frame);
+}
+
+function comboOf(e) {
+  const map = {
+    Control: null, Shift: null, Alt: null, Meta: null, AltGraph: null,
+    " ": "space", Enter: "enter", Escape: "esc", Tab: "tab", Backspace: "backspace", Delete: "del", Insert: "insert",
+    Home: "home", End: "end", PageUp: "pgup", PageDown: "pgdn", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    PrintScreen: "printscreen", Pause: "pause", CapsLock: "capslock",
+    MediaPlayPause: "play_pause", MediaTrackNext: "next", MediaTrackPrevious: "prev", MediaStop: "stop",
+    AudioVolumeMute: "mute", AudioVolumeUp: "vol_up", AudioVolumeDown: "vol_down",
+  };
+  let key = e.key in map ? map[e.key] : /^F\d{1,2}$/.test(e.key) ? e.key.toLowerCase()
+          : e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : e.code.startsWith("Digit") ? e.code.slice(5) : e.key.length === 1 ? e.key.toLowerCase() : null;
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "win"].filter(Boolean);
+  if (!key) return null;
+  return [...mods, key].join("+");
+}
+
+function chooseIcon(pos, spec) {
+  const inp = $("#iconFile");
+  inp.value = "";
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const r = await fetch(`/api/icon?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    if (!r.ok) { alert(await r.text()); return; }
+    spec.icon = (await r.json()).path;
+    await save(pos, spec);
+    renderPanel();
+  };
+  inp.click();
+}
+
+async function clearKey(pos) {
+  S = await api("/api/key", { pos, spec: null });
+  render();
+}
+
+// ------------------------------------------------------------ Kontextmenü
+const menu = $("#menu");
+function closeMenu() { menu.hidden = true; menu.replaceChildren(); }
+document.addEventListener("click", e => { if (!menu.contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+window.addEventListener("blur", closeMenu);
+
+function mi(text, opts = {}) {
+  const b = h("div", { class: "mi" + (opts.danger ? " danger" : ""), role: "menuitem", tabindex: "0", "aria-haspopup": opts.sub ? "menu" : false },
+    opts.icon ? h("img", { src: opts.icon, alt: "", onerror: function () { this.replaceWith(h("span", { class: "ph" })); } }) : h("span", { class: "ph" }),
+    h("span", {}, text), opts.note ? h("span", { class: "off" }, opts.note) : null,
+    opts.sub ? h("span", { class: "arrow" }, "›") : null);
+  b.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); b.click(); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); e.stopPropagation();
+      const sibs = [...b.parentElement.querySelectorAll(":scope > .mi")];
+      sibs[(sibs.indexOf(b) + (e.key === "ArrowDown" ? 1 : sibs.length - 1)) % sibs.length].focus();
+    }
+  });
+  if (opts.sub) {
+    const sub = h("div", { class: "menu", role: "menu" }, ...opts.sub);
+    b.append(sub);
+    const open = () => { b.parentElement.querySelectorAll(":scope > .mi.open").forEach(x => x !== b && x.classList.remove("open")); b.classList.add("open"); };
+    b.addEventListener("mouseenter", open);
+    b.addEventListener("focus", open);
+    b.addEventListener("click", e => { if (!sub.contains(e.target)) { e.stopPropagation(); open(); sub.querySelector(".mi")?.focus(); } });
+    b.addEventListener("keydown", e => { if (e.key === "ArrowRight") { open(); sub.querySelector(".mi")?.focus(); } });
+    sub.addEventListener("keydown", e => { if (e.key === "ArrowLeft") { e.stopPropagation(); b.classList.remove("open"); b.focus(); } });
+  } else if (opts.run) {
+    b.addEventListener("click", async e => { e.stopPropagation(); closeMenu(); await opts.run(); });
+  }
+  return b;
+}
+
+function openMenu(pos, x, y) {
+  const k = keyOf(pos);
+  // Neue Aktion = frische Taste (alter Anzeigetext würde z. B. den Titel eines Plugins verdecken)
+  const set = spec => async () => {
+    S = await api("/api/key", { pos, spec }); selected = pos; render();
+    setTimeout(() => $("#side input:not([type=color]):not([type=file]), #side textarea")?.focus(), 50);
+  };
+  const standard = [
+    mi("HTTP-Link", { run: set({ label: "Link", action: { type: "url", url: "" } }) }),
+    mi("Shortcut", { run: set({ label: "Shortcut", action: { type: "hotkey", keys: "" } }) }),
+    mi("Untermenü", { run: async () => {
+      const name = prompt("Name des Untermenüs:", "Untermenü");
+      if (name === null) return;
+      S = await api("/api/submenu", { pos, name }); selected = pos; render();
+    } }),
+    mi("Zurück", { run: set({ label: "← Zurück", bg: "#333333", action: { type: "back" } }) }),
+  ];
+  const items = [mi("Standard", { sub: standard })];
+  const plugins = S.plugins.filter(p => p.actions.length);
+  if (plugins.length) items.push(h("div", { class: "sep" }));
+  for (const p of plugins)
+    items.push(mi(p.name, {
+      icon: p.icon, note: p.running ? null : "läuft nicht",
+      sub: p.actions.map(a => mi(a.name, { icon: a.icon, run: set({ plugin: { uuid: a.uuid } }) })),
+    }));
+  if (k.kind !== "empty") items.push(h("div", { class: "sep" }), mi("Taste leeren", { danger: true, run: () => clearKey(pos) }));
+  menu.replaceChildren(...items);
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+  // Untermenüs nach links aufklappen, wenn rechts kein Platz ist
+  menu.querySelectorAll(".mi > .menu").forEach(m => { if (x + r.width * 2 + 20 > innerWidth) { m.style.left = "auto"; m.style.right = "calc(100% - 4px)"; } });
+  menu.querySelector(".mi")?.focus();
+}
+
+// ------------------------------------------------------------ Kopfzeile
+$("#back").addEventListener("click", async () => { S = await api("/api/open", { back: true }); selected = null; render(); });
+$("#page").addEventListener("change", async e => { S = await api("/api/open", { page: e.target.value }); selected = null; render(); });
+
+// ------------------------------------------------------------ Live-Verbindung
+function rasterize(id, svg) {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = c.height = 288;
+    c.getContext("2d").drawImage(img, 0, 0, 288, 288);
+    const png = c.toDataURL("image/png").split(",")[1];
+    ws?.send(JSON.stringify({ event: "raster", id, png }));
+  };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+let reloadTimer = null;
+function reloadSoon() { clearTimeout(reloadTimer); reloadTimer = setTimeout(() => load().catch(() => {}), 120); }
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/gui`);
+  ws.onopen = () => load().catch(() => {});
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.event === "rasterize") rasterize(m.id, m.svg);
+    else if (m.event === "page") { if (S && m.page !== S.page) selected = null; reloadSoon(); }
+    else reloadSoon();
+  };
+  ws.onclose = () => {
+    const st = $("#status");
+    st.replaceChildren(h("span", { class: "dot off" }), h("span", {}, "BullDeck läuft nicht – verbinde erneut …"));
+    setTimeout(connect, 2000);
+  };
+}
+connect();
+</script>
+</body>
+</html>
