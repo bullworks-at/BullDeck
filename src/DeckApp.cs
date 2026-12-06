@@ -305,6 +305,7 @@ public sealed partial class DeckApp
                     ?? (inst.Titles.TryGetValue(inst.State, out var t) ? t : inst.Titles.TryGetValue(-1, out var ta) ? ta : stDef?.Title);
         if (stDef?.ShowTitle != false && !string.IsNullOrEmpty(title)) r["label"] = title;
         if (r["fg"] == null && stDef?.TitleColor is { } tc) r["fg"] = tc;
+        if (r["title_align"] == null && stDef?.TitleAlignment is { } ta2) r["title_align"] = ta2;
         return r;
     }
 

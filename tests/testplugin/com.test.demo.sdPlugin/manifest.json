@@ -25,7 +25,8 @@
       "States": [
         {
           "Image": "imgs/counter",
-          "Title": "0"
+          "Title": "0",
+          "TitleAlignment": "top"
         }
       ]
     },
