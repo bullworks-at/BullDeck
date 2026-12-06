@@ -6,7 +6,5 @@ plugins-out/
 .vs/
 
 # Teams Control ist ein eigenes Repository (github.com/bullworks-at/teams-control);
-# lokal kann es in plugins/teams liegen und wird von build.bat mitgebaut.
+# lokal liegt es neben diesem Ordner (..\teams-control) oder in plugins/teams und wird von build.bat mitgebaut.
 /plugins/
-/teams-probe.bat
-/git-einrichten.bat

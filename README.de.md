@@ -17,7 +17,7 @@ Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit 
 1. Ein .NET SDK ab Version 8 installieren, z. B. `winget install Microsoft.DotNet.SDK.9`.
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`.
-   Liegt das Repository von Teams Control in `plugins\teams`, baut `build.bat` es gleich mit nach `bin\plugins\`.
+   Liegt das Repository von Teams Control daneben (z. B. `E:\bullworks-at\bulldeck` und `E:\bullworks-at\teams-control`), baut `build.bat` es gleich mit nach `bin\plugins\`.
 
 ## Starten
 
