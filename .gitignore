@@ -9,3 +9,4 @@ plugins-out/
 # lokal kann es in plugins/teams liegen und wird von build.bat mitgebaut.
 /plugins/
 /teams-probe.bat
+/git-einrichten.bat
