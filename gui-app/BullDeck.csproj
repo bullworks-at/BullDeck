@@ -9,7 +9,7 @@
     <RootNamespace>BullDeckGui</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <RollForward>Major</RollForward>
-    <ApplicationIcon>..\bulldeck.ico</ApplicationIcon>
+    <ApplicationIcon>..\gui\bulldeck.ico</ApplicationIcon>
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
