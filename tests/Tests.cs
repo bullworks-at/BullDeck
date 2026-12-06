@@ -34,6 +34,26 @@ var ack = new byte[512]; B("ACK\0\0OK").CopyTo(ack, 0); ack[9] = 4; ack[10] = 1;
 Assert(Protocol.ParseKey(ack) == (4, 1), "ACK");
 Console.WriteLine("Protokoll-Bytes OK");
 
+// Versionen und Update-Prüfung (ohne Netz: GitHub-Antwort wird vorgespielt)
+Assert(Updater.Compare("0.10.0", "0.9.0") > 0 && Updater.Compare("v1.2.0", "1.2.0") == 0 && Updater.Compare("1.2.0-beta", "1.2.0") < 0 && Updater.Compare("1.2", "1.2.0") == 0, "Versionsvergleich");
+Assert(Updater.Clean("v0.3.1+abc") == "0.3.1", "Version bereinigt");
+{
+    HttpClient Fake(System.Net.HttpStatusCode code, string body) => new(new FakeHttp(code, body));
+    var newer = new Updater { HttpFactory = () => Fake(System.Net.HttpStatusCode.OK,
+        "{\"tag_name\":\"v99.0.0\",\"html_url\":\"https://github.com/bullworks-at/bulldeck/releases/tag/v99.0.0\",\"assets\":[{\"browser_download_url\":\"https://github.com/bullworks-at/bulldeck/releases/download/v99.0.0/BullDeck-win-x64.zip\"}]}") };
+    newer.CheckAsync().Wait();
+    Assert(newer.UpdateAvailable && newer.LatestVersion == "99.0.0" && newer.Error == null, "neue Version erkannt");
+    var same = new Updater { HttpFactory = () => Fake(System.Net.HttpStatusCode.OK,
+        $"{{\"tag_name\":\"v{Updater.CurrentVersion}\",\"assets\":[{{\"browser_download_url\":\"https://x/BullDeck-win-x64.zip\"}}]}}") };
+    same.CheckAsync().Wait();
+    Assert(!same.UpdateAvailable, "gleiche Version: kein Update");
+    var none = new Updater { HttpFactory = () => Fake(System.Net.HttpStatusCode.NotFound, "{}") };
+    none.CheckAsync().Wait();
+    Assert(!none.UpdateAvailable && none.Error != null, "kein Release: kein Update, Hinweis");
+    Assert((string?)none.ToJson()["repo"] == "https://github.com/bullworks-at/bulldeck", "Repository-Adresse");
+}
+Console.WriteLine("Update-Prüfung OK");
+
 // Alter Datenordner „fdeck-data“ wird übernommen (Plugin-Einstellungen bleiben erhalten)
 {
     var mig = Directory.CreateTempSubdirectory("bulldeck-mig").FullName;
@@ -494,4 +514,10 @@ sealed class FakeHid(List<byte[]> writes) : IHidConnection
     public void Write(byte[] r) { lock (writes) writes.Add(r); }
     public byte[]? Read() { try { return In.Take(_c.Token); } catch (OperationCanceledException) { return null; } }
     public void Dispose() => _c.Cancel();
+}
+
+sealed class FakeHttp(System.Net.HttpStatusCode code, string body) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body) });
 }

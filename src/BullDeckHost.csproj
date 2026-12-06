@@ -7,7 +7,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>BullDeckHost</AssemblyName>
     <RootNamespace>BullDeck</RootNamespace>
-    <Version>0.1.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Läuft auch auf neueren Laufzeiten (z. B. .NET 11), wenn .NET 10 fehlt -->
     <RollForward>Major</RollForward>

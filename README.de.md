@@ -41,6 +41,14 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
 
 Alles wird sofort in `bin\config.json` gespeichert. Änderungen von Hand in der Datei übernimmt BullDeck ebenfalls sofort.
 
+## Version und Updates
+
+Oben rechts zeigt die Oberfläche die installierte Version und daneben einen Knopf:
+- **Keine neue Version:** Der Knopf öffnet das Repository auf GitHub.
+- **Neue Version verfügbar** (Punkt am Knopf): Ein Klick zeigt installierte und aktuelle Version, den Link zum Repository und **„Aktualisieren“**. BullDeck lädt dann `BullDeck-win-x64.zip` aus dem neuesten Release, ersetzt die Programmdateien und startet neu. `config.json`, Plugins und Plugin-Einstellungen bleiben erhalten. Protokoll: `bin\bulldeck-data\logs\update.log`.
+
+BullDeck sieht beim Start und danach alle 6 Stunden nach. Das funktioniert nur, wenn das Repository öffentlich ist und einen Release hat. Die Versionsnummer steht in `Directory.Build.props`; bei einem GitHub-Release wird sie aus dem Tag übernommen (`v0.2.0` → 0.2.0).
+
 ## Plugins
 
 **Plugins verwalten** (unten rechts in der Oberfläche):

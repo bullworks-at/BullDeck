@@ -24,7 +24,7 @@ public static class ChildProcesses
             _job = CreateJobObject(IntPtr.Zero, null);
             if (_job == IntPtr.Zero) return;
             var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            info.BasicLimitInformation.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            info.BasicLimitInformation.LimitFlags = 0x2000 | 0x800; // KILL_ON_JOB_CLOSE | BREAKAWAY_OK (nur fürs Update-Skript, siehe Updater)
             int len = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
             if (!SetInformationJobObject(_job, 9 /* ExtendedLimitInformation */, ref info, len)
                 || !AssignProcessToJobObject(_job, Process.GetCurrentProcess().Handle))

@@ -47,7 +47,25 @@
   .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary { background: var(--body); border-color: var(--body); color: #fff; }
   .btn.danger { color: var(--danger); }
-  .status { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+  .hright { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .status { display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+  .version { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .iconbtn {
+    position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; color: var(--muted);
+  }
+  .iconbtn:hover { border-color: #AEB4BC; color: var(--ink); }
+  .iconbtn svg { width: 17px; height: 17px; }
+  .iconbtn.has-update { color: var(--ink); border-color: var(--led); }
+  .iconbtn.has-update::after {
+    content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--led); border: 2px solid var(--panel);
+  }
+  .vtable { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 4px 0 14px; }
+  .vtable dt { color: var(--muted); }
+  .vtable dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .vtable dd.new { color: var(--ok); }
+  .repo-link { word-break: break-all; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: #9AA1AB; }
   .dot.on { background: var(--ok); }
   .dot.off { background: var(--danger); }
@@ -188,7 +206,15 @@
     <label for="page" class="sr">Seite</label>
     <select id="page" title="Seite / Untermenü öffnen"></select>
   </div>
-  <div class="status" id="status"><span class="dot"></span><span>Verbinde …</span></div>
+  <div class="hright">
+    <span class="version" id="version"></span>
+    <button class="iconbtn" id="updateBtn" type="button" aria-label="Projekt auf GitHub">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3v11"/><path d="M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+      </svg>
+    </button>
+    <div class="status" id="status"><span class="dot"></span><span>Verbinde …</span></div>
+  </div>
 </header>
 
 <main>
@@ -207,6 +233,22 @@
 <div class="menu" id="menu" hidden role="menu"></div>
 <input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp" hidden>
 <input type="file" id="pluginFile" accept=".streamDeckPlugin,.zip" multiple hidden>
+
+<dialog class="plugins" id="updateDlg" aria-labelledby="updateDlgTitle">
+  <div class="dlg-head">
+    <h2 id="updateDlgTitle">Neue Version verfügbar</h2>
+    <button class="btn" id="updateDlgClose">Schließen</button>
+  </div>
+  <div class="dlg-body">
+    <dl class="vtable">
+      <dt>Installiert</dt><dd id="verInstalled"></dd>
+      <dt>Aktuell</dt><dd class="new" id="verLatest"></dd>
+    </dl>
+    <p style="margin:0 0 14px">Repository: <a class="plink repo-link" id="repoLink" href="#"></a></p>
+    <div class="msg" id="updateMsg" role="status"></div>
+    <button class="btn primary" id="updateInstall">Aktualisieren</button>
+  </div>
+</dialog>
 
 <dialog class="plugins" id="pluginDlg" aria-labelledby="pluginDlgTitle">
   <div class="dlg-head">
@@ -251,6 +293,9 @@ async function api(path, body) {
 
 async function load() {
   S = await api("/api/state");
+  // Nach einem Update läuft eine neue Version – dann auch die neue Oberfläche laden
+  if (loadedVersion && S.update?.current && S.update.current !== loadedVersion) { location.reload(); return; }
+  loadedVersion ??= S.update?.current;
   render();
 }
 
@@ -300,7 +345,39 @@ function describe(k) {
   return label + (k.type || "Beschriftung");
 }
 
+// ------------------------------------------------------------ Version und Update
+let loadedVersion = null;
+function renderUpdate() {
+  const u = S.update || {};
+  $("#version").textContent = u.current ? `Version ${u.current}` : "";
+  const b = $("#updateBtn");
+  b.classList.toggle("has-update", !!u.available);
+  const tip = u.available ? `Neue Version ${u.latest} verfügbar` : `Projekt auf GitHub öffnen${u.error ? ` (Update-Prüfung: ${u.error})` : ""}`;
+  b.title = tip; b.setAttribute("aria-label", tip);
+}
+function openRepo(e) { e?.preventDefault(); api("/api/update/open-repo", {}).catch(() => window.open(S.update.repo, "_blank", "noopener")); }
+$("#updateBtn").addEventListener("click", () => {
+  const u = S.update || {};
+  if (!u.available) { openRepo(); return; }
+  $("#verInstalled").textContent = u.current;
+  $("#verLatest").textContent = u.latest;
+  const a = $("#repoLink"); a.href = u.repo; a.textContent = u.repo.replace(/^https:\/\//, ""); a.onclick = openRepo;
+  setUpdateMsg(""); $("#updateInstall").disabled = false;
+  $("#updateDlg").showModal();
+});
+$("#updateDlgClose").addEventListener("click", () => $("#updateDlg").close());
+function setUpdateMsg(text, kind = "") { const m = $("#updateMsg"); m.textContent = text; m.className = "msg " + kind; }
+$("#updateInstall").addEventListener("click", async () => {
+  $("#updateInstall").disabled = true;
+  setUpdateMsg("Lade die neue Version herunter …");
+  try {
+    const r = await api("/api/update/install", {});
+    setUpdateMsg(`Version ${r.installing} wird installiert. BullDeck startet gleich neu, dieses Fenster lädt dann von selbst neu.`, "ok");
+  } catch (e) { setUpdateMsg(e.message, "bad"); $("#updateInstall").disabled = false; }
+});
+
 function renderHeader() {
+  renderUpdate();
   const sel = $("#page");
   sel.replaceChildren(...S.pages.map(p => h("option", { value: p, selected: p === S.page }, p === S.startPage ? `${p} (Start)` : p)));
   $("#back").disabled = !S.canBack;

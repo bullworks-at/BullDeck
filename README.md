@@ -14,6 +14,7 @@ BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro dec
 - **Editor:** right-click a key to assign an action. *Standard* actions (open a link, keyboard shortcut, sub-page, back) are always at the top; below them every installed plugin lists its actions. Set a label, an icon and a background per key, drag keys to move them, double-click to try them.
 - **Plugins in the Stream Deck format** (`*.sdPlugin` folders with `manifest.json`), so many existing Stream Deck and OpenDeck plugins work. Import `.streamDeckPlugin` / `.zip` files by dropping them onto the window, update and delete them under *Manage plugins*.
 - Plugins can be native programs, Node.js scripts or HTML pages (run in a hidden Microsoft Edge). Property inspectors (plugin settings pages) appear in the editor.
+- Shows the installed version; when a newer release is published on GitHub, *Update* downloads and installs it (settings and plugins are kept).
 - Live updates: deck and editor always show the same page; changes are saved to `config.json` immediately.
 - Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (see `config.example.json`).
 
