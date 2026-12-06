@@ -1,0 +1,262 @@
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+
+namespace BullDeck;
+
+/// <summary>Tastenbilder zeichnen und als JPEG kodieren – über die GDI+-Flat-API (in Windows enthalten).</summary>
+public static class Render
+{
+    const string G = "gdiplus.dll";
+    const int PixelFormat32bppARGB = 0x26200A, UnitPixel = 2, FontStyleBold = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct StartupInput { public uint Version; public IntPtr Cb; public int NoThread, NoCodecs; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct RectF { public float X, Y, W, H; public RectF(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; } }
+
+    [DllImport(G)] static extern int GdiplusStartup(out IntPtr token, ref StartupInput i, IntPtr o);
+    [DllImport(G)] static extern int GdipCreateBitmapFromScan0(int w, int h, int stride, int fmt, IntPtr scan0, out IntPtr bmp);
+    [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipCreateBitmapFromFile(string file, out IntPtr bmp);
+    [DllImport(G)] static extern int GdipGetImageGraphicsContext(IntPtr img, out IntPtr g);
+    [DllImport(G)] static extern int GdipGraphicsClear(IntPtr g, uint argb);
+    [DllImport(G)] static extern int GdipSetSmoothingMode(IntPtr g, int m);
+    [DllImport(G)] static extern int GdipSetInterpolationMode(IntPtr g, int m);
+    [DllImport(G)] static extern int GdipSetTextRenderingHint(IntPtr g, int m);
+    [DllImport(G)] static extern int GdipGetImageWidth(IntPtr img, out uint w);
+    [DllImport(G)] static extern int GdipGetImageHeight(IntPtr img, out uint h);
+    [DllImport(G)] static extern int GdipDrawImageRectI(IntPtr g, IntPtr img, int x, int y, int w, int h);
+    [DllImport(G)] static extern int GdipFillRectangleI(IntPtr g, IntPtr brush, int x, int y, int w, int h);
+    [DllImport(G)] static extern int GdipFillPolygonI(IntPtr g, IntPtr brush, int[] pts, int n, int fill);
+    [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipCreateFontFamilyFromName(string name, IntPtr coll, out IntPtr fam);
+    [DllImport(G)] static extern int GdipCreateFont(IntPtr fam, float size, int style, int unit, out IntPtr font);
+    [DllImport(G)] static extern int GdipCreateSolidFill(uint argb, out IntPtr brush);
+    [DllImport(G)] static extern int GdipCreateStringFormat(int flags, int lang, out IntPtr fmt);
+    [DllImport(G)] static extern int GdipSetStringFormatAlign(IntPtr fmt, int a);
+    [DllImport(G)] static extern int GdipSetStringFormatLineAlign(IntPtr fmt, int a);
+    [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipDrawString(IntPtr g, string s, int len, IntPtr font, ref RectF r, IntPtr fmt, IntPtr brush);
+    [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipMeasureString(IntPtr g, string s, int len, IntPtr font, ref RectF layout, IntPtr fmt, out RectF box, out int chars, out int lines);
+    [DllImport(G)] static extern int GdipImageRotateFlip(IntPtr img, int type);
+    [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipSaveImageToFile(IntPtr img, string file, ref Guid clsid, IntPtr prms);
+    [DllImport(G)] static extern int GdipDeleteGraphics(IntPtr g);
+    [DllImport(G)] static extern int GdipDisposeImage(IntPtr img);
+    [DllImport(G)] static extern int GdipDeleteBrush(IntPtr b);
+    [DllImport(G)] static extern int GdipDeleteFont(IntPtr f);
+    [DllImport(G)] static extern int GdipDeleteFontFamily(IntPtr f);
+    [DllImport(G)] static extern int GdipDeleteStringFormat(IntPtr f);
+
+    static readonly Guid JpegEncoder = new("557CF401-1A04-11D3-9A73-0000F81EF32E");
+    static readonly Guid QualityParam = new("1D5BE4B5-FA4A-452D-9CDD-5DB35105E7EB");
+    static readonly string[] Fonts = ["Segoe UI", "Arial", "Tahoma", "DejaVu Sans"];
+    static readonly object Lock = new();
+    static bool _started;
+
+    static void Check(int status, string what)
+    {
+        if (status != 0) throw new InvalidOperationException($"GDI+ {what} fehlgeschlagen (Status {status})");
+    }
+
+    static void EnsureStarted()
+    {
+        if (_started) return;
+        var i = new StartupInput { Version = 1 };
+        Check(GdiplusStartup(out _, ref i, IntPtr.Zero), "Start");
+        _started = true;
+    }
+
+    /// <summary>Zahl aus JSON, egal ob als int oder float abgelegt.</summary>
+    static float Num(JsonNode n) => float.Parse(n.ToJsonString().Trim('"'), System.Globalization.CultureInfo.InvariantCulture);
+
+    public static uint ParseColor(string? s, uint def)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return def;
+        s = s.Trim().TrimStart('#');
+        if (s.Length == 3) s = string.Concat(s.Select(c => $"{c}{c}"));
+        var v = Convert.ToUInt32(s, 16);
+        return s.Length == 8 ? v : 0xFF000000 | v;
+    }
+
+    /// <summary>
+    /// Schriftgröße so weit verkleinern, dass jede Zeile in <paramref name="maxWidth"/> passt
+    /// (Plugin-Titel wie „Wohnzimmer“ sollen nicht umbrechen und den Wert im Bild verdecken).
+    /// </summary>
+    static float FitWidth(IntPtr g, string text, float px, float maxWidth, float minPx)
+    {
+        IntPtr fam = IntPtr.Zero;
+        foreach (var f in Fonts)
+            if (GdipCreateFontFamilyFromName(f, IntPtr.Zero, out fam) == 0) break;
+        if (fam == IntPtr.Zero) return px;
+        GdipCreateStringFormat(0x1000 /* NoWrap */, 0, out var fmt);
+        try
+        {
+            for (; px > minPx; px -= 0.5f)
+            {
+                GdipCreateFont(fam, px, FontStyleBold, UnitPixel, out var font);
+                float widest = 0;
+                foreach (var line in text.Split('\n'))
+                {
+                    var layout = new RectF(0, 0, 10000, 10000);
+                    GdipMeasureString(g, line, -1, font, ref layout, fmt, out var box, out _, out _);
+                    widest = Math.Max(widest, box.W);
+                }
+                GdipDeleteFont(font);
+                if (widest <= maxWidth) break;
+            }
+            return Math.Max(px, minPx);
+        }
+        finally { GdipDeleteStringFormat(fmt); GdipDeleteFontFamily(fam); }
+    }
+
+    static void DrawText(IntPtr g, string text, float px, uint color, RectF rect, int lineAlign)
+    {
+        IntPtr fam = IntPtr.Zero;
+        foreach (var f in Fonts)
+            if (GdipCreateFontFamilyFromName(f, IntPtr.Zero, out fam) == 0) break;
+        if (fam == IntPtr.Zero) return;
+        GdipCreateFont(fam, px, FontStyleBold, UnitPixel, out var font);
+        GdipCreateSolidFill(color, out var brush);
+        GdipCreateStringFormat(0, 0, out var fmt);
+        GdipSetStringFormatAlign(fmt, 1);          // horizontal zentriert
+        GdipSetStringFormatLineAlign(fmt, lineAlign);
+        GdipDrawString(g, text, -1, font, ref rect, fmt, brush);
+        GdipDeleteStringFormat(fmt); GdipDeleteBrush(brush); GdipDeleteFont(font); GdipDeleteFontFamily(fam);
+    }
+
+    /// <summary>Zeichnet ein Tastenbild. Der Aufrufer muss das Bitmap mit Dispose() freigeben.</summary>
+    static IntPtr NewCanvas(int size, uint bg, out IntPtr g)
+    {
+        EnsureStarted();
+        Check(GdipCreateBitmapFromScan0(size, size, 0, PixelFormat32bppARGB, IntPtr.Zero, out var bmp), "Bitmap");
+        GdipGetImageGraphicsContext(bmp, out g);
+        GdipSetSmoothingMode(g, 4);
+        GdipSetInterpolationMode(g, 7);
+        GdipSetTextRenderingHint(g, 4);
+        GdipGraphicsClear(g, bg);
+        return bmp;
+    }
+
+    /// <param name="fontScale">Für Vorschauen in anderer Größe (Schriftgrößen in der Konfiguration gelten für das Gerät).</param>
+    public static byte[] KeyJpeg(JsonObject? spec, DeviceConfig d, string baseDir, float fontScale = 1f)
+    {
+        lock (Lock)
+        {
+            int size = d.ImageSize;
+            var bmp = NewCanvas(size, ParseColor((string?)spec?["bg"], 0xFF000000), out var g);
+            try
+            {
+                var label = (string?)spec?["label"] ?? "";
+                var icon = (string?)spec?["icon"];
+                // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
+                bool overlay = spec?["title_overlay"] is JsonValue ov && ov.TryGetValue<bool>(out var ovb) && ovb;
+                if (!string.IsNullOrEmpty(icon))
+                {
+                    var p = Path.IsPathRooted(icon) ? icon : Path.Combine(baseDir, icon);
+                    if (File.Exists(p) && GdipCreateBitmapFromFile(p, out var ic) == 0)
+                    {
+                        GdipGetImageWidth(ic, out var w); GdipGetImageHeight(ic, out var h);
+                        bool small = label.Length > 0 && !overlay;
+                        int box = small ? (int)(size * 0.68) : size;
+                        double s = Math.Min((double)box / w, (double)box / h);
+                        int dw = (int)(w * s), dh = (int)(h * s);
+                        GdipDrawImageRectI(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh);
+                        GdipDisposeImage(ic);
+                    }
+                    else
+                    {
+                        Log.Warn($"Icon nicht ladbar: {p}");
+                        if (label.Length == 0) label = "?";
+                        icon = null;
+                    }
+                }
+                if (label.Length > 0)
+                {
+                    bool hasIcon = !string.IsNullOrEmpty(icon);
+                    var fg = ParseColor((string?)spec?["fg"], 0xFFFFFFFF);
+                    if (overlay && hasIcon)
+                    {
+                        float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / 6.5f;
+                        fs = FitWidth(g, label, fs, size - 6, size / 11f);
+                        int align = (string?)spec?["title_align"] switch { "top" => 0, "middle" => 1, _ => 2 };
+                        var r = new RectF(2, 2, size - 4, size - 4);
+                        // dunkle Kontur, damit der Titel auf jedem Bild lesbar bleibt
+                        foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1) })
+                            DrawText(g, label, fs, 0xE0000000, new RectF(r.X + dx, r.Y + dy, r.W, r.H), align);
+                        DrawText(g, label, fs, fg, r, align);
+                    }
+                    else
+                    {
+                        float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / (hasIcon ? 7f : 5f);
+                        var rect = hasIcon ? new RectF(0, size * 0.66f, size, size * 0.34f - 2) : new RectF(1, 1, size - 2, size - 2);
+                        DrawText(g, label, fs, fg, rect, hasIcon ? 2 : 1);
+                    }
+                }
+                return Encode(bmp, d);
+            }
+            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
+        }
+    }
+
+    /// <summary>Kalibrierbild: Nummer, gelber Pfeil oben, rote Ecke oben links.</summary>
+    public static byte[] CalibrationJpeg(int n, DeviceConfig d)
+    {
+        lock (Lock)
+        {
+            int s = d.ImageSize;
+            var bmp = NewCanvas(s, 0xFF0B3D91, out var g);
+            try
+            {
+                GdipCreateSolidFill(0xFFFFCC00, out var yellow);
+                GdipFillPolygonI(g, yellow, [s / 2, 3, s / 2 - 10, 18, s / 2 + 10, 18], 3, 0);
+                GdipDeleteBrush(yellow);
+                GdipCreateSolidFill(0xFFFF3030, out var red);
+                GdipFillRectangleI(g, red, 0, 0, 9, 9);
+                GdipDeleteBrush(red);
+                DrawText(g, n.ToString(), s / 2f, 0xFFFFFFFF, new RectF(0, s * 0.15f, s, s * 0.85f), 1);
+                return Encode(bmp, d);
+            }
+            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
+        }
+    }
+
+    static byte[] Encode(IntPtr bmp, DeviceConfig d)
+    {
+        // Drehung im Uhrzeigersinn, dann Spiegelung (RotateFlipType-Werte von GDI+).
+        int rot = ((d.Rotate % 360) + 360) % 360 / 90;
+        if (rot != 0) GdipImageRotateFlip(bmp, rot);
+        if (d.FlipH) GdipImageRotateFlip(bmp, 4);
+        if (d.FlipV) GdipImageRotateFlip(bmp, 6);
+
+        foreach (var q in new[] { 90, 70, 50, 30 })
+        {
+            var data = SaveJpeg(bmp, q);
+            if (data.Length <= 60000) return data;
+        }
+        throw new InvalidOperationException("Bild zu groß");
+    }
+
+    static byte[] SaveJpeg(IntPtr bmp, int quality)
+    {
+        // EncoderParameters { UINT Count; EncoderParameter { GUID; ULONG n; ULONG type; void* value } }
+        int ps = 16 + 4 + 4 + IntPtr.Size;
+        IntPtr prm = Marshal.AllocHGlobal(IntPtr.Size + ps), val = Marshal.AllocHGlobal(4);
+        var tmp = Path.Combine(Path.GetTempPath(), $"bulldeck_{Environment.ProcessId}_{Environment.CurrentManagedThreadId}.jpg");
+        try
+        {
+            Marshal.WriteInt32(val, quality);
+            Marshal.WriteInt64(prm, 0);
+            Marshal.WriteInt32(prm, 1);
+            var p = prm + IntPtr.Size;               // Ausrichtung des Arrays nach UINT Count
+            Marshal.StructureToPtr(QualityParam, p, false);
+            Marshal.WriteInt32(p + 16, 1);
+            Marshal.WriteInt32(p + 20, 4);           // EncoderParameterValueTypeLong
+            Marshal.WriteIntPtr(p + 24, val);
+            var clsid = JpegEncoder;
+            Check(GdipSaveImageToFile(bmp, tmp, ref clsid, prm), "JPEG-Speichern");
+            return File.ReadAllBytes(tmp);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(prm); Marshal.FreeHGlobal(val);
+            try { File.Delete(tmp); } catch (IOException) { }
+        }
+    }
+}

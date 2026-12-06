@@ -1,0 +1,11 @@
+# Build-Ausgaben
+bin/
+obj/
+plugins-out/
+*.user
+.vs/
+
+# Teams Control ist ein eigenes Repository (github.com/bullworks-at/teams-control);
+# lokal kann es in plugins/teams liegen und wird von build.bat mitgebaut.
+/plugins/
+/teams-probe.bat
