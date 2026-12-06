@@ -93,7 +93,8 @@ public sealed partial class DeckApp
             return WebServer.ServeFile(Path.Combine(_appDir, "gui"), "index.html");
         }
         if (p.StartsWith("/gui/")) return WebServer.ServeFile(Path.Combine(_appDir, "gui"), p[5..]);
-        if (p == "/api/ping") return HttpResponse.Json(new JsonObject { ["app"] = "BullDeck", ["port"] = Server?.Port }.ToJsonString());
+        if (p == "/api/update") return HttpResponse.Json(Updates.ToJson().ToJsonString());
+        if (p == "/api/ping") return HttpResponse.Json(new JsonObject { ["app"] = "BullDeck", ["version"] = Updater.CurrentVersion, ["port"] = Server?.Port }.ToJsonString());
         if (p == "/api/state") { lock (_sync) return HttpResponse.Json(State().ToJsonString()); }
         if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) { lock (_sync) return Preview(kp); }
         if (p == "/img/action") return ActionIcon(r.Q("uuid"));
@@ -127,6 +128,24 @@ public sealed partial class DeckApp
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(body);
             case "/api/plugin/delete": return DeletePlugin(body);
+            case "/api/update/open-repo":
+                PluginHost.OpenUrl(Updater.RepoUrl);
+                return HttpResponse.Json("{}");
+            case "/api/update/check":
+                Updates.CheckAsync().Wait(TimeSpan.FromSeconds(40));
+                return HttpResponse.Json(Updates.ToJson().ToJsonString());
+            case "/api/update/install":
+                try
+                {
+                    var v = Updates.InstallAsync(_appDir, _dataDir).GetAwaiter().GetResult();
+                    // Antwort noch ausliefern, dann beenden – das Skript ersetzt die Dateien und startet neu
+                    _ = Task.Delay(800).ContinueWith(_ => Shutdown());
+                    return HttpResponse.Json(new JsonObject { ["installing"] = v }.ToJsonString());
+                }
+                catch (Exception e) when (e is InvalidOperationException or InvalidDataException or HttpRequestException or IOException)
+                {
+                    return HttpResponse.Text(e.Message, 409);
+                }
             case "/api/plugin/website":
             {
                 // nur die im Manifest hinterlegte Adresse öffnen, keine beliebigen URLs
@@ -197,6 +216,7 @@ public sealed partial class DeckApp
             ["canBack"] = _history.Count > 0 || Page != Cfg.StartPage,
             ["pages"] = new JsonArray(Cfg.PageNames.Select(n => (JsonNode)n).ToArray()),
             ["keys"] = keys, ["plugins"] = plugins, ["port"] = Server?.Port,
+            ["update"] = Updates.ToJson(),
         };
     }
 

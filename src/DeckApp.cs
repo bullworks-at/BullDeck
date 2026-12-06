@@ -522,6 +522,7 @@ public sealed partial class DeckApp
         Plugins.Discover(_appDir, Path.Combine(_appDir, "plugins"));
         Plugins.StartAll();
         RenderPage();
+        Updates.StartPeriodic(() => NotifyGui(new JsonObject { ["event"] = "update" }));
     }
 
     bool TryOpenDeck()
@@ -545,8 +546,16 @@ public sealed partial class DeckApp
         }
     }
 
+    readonly CancellationTokenSource _shutdown = new();
+    public readonly Updater Updates = new();
+
+    /// <summary>BullDeck geordnet beenden (z. B. für ein Update).</summary>
+    public void Shutdown() => _shutdown.Cancel();
+
     public void Run(CancellationToken external = default, int? port = null)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(external, _shutdown.Token);
+        external = linked.Token;
         try { StartServices(port); }
         catch (System.Net.Sockets.SocketException e)
         {
