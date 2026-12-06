@@ -22,12 +22,12 @@ Not supported: dials and touch strips (the D6 has none), multi-actions, profile 
 ## Requirements
 
 - Windows 10 or 11
-- .NET 8 runtime or newer
+- .NET 10 runtime or newer (`winget install Microsoft.DotNet.Runtime.10`)
 - Microsoft Edge (for the editor window and for HTML plugins); Node.js only for Node.js plugins
 
 ## Build and run
 
-1. Install a .NET SDK 8 or newer, e.g. `winget install Microsoft.DotNet.SDK.9`.
+1. Install the .NET SDK 10 or newer, e.g. `winget install Microsoft.DotNet.SDK.10`.
 2. Run `build.bat`. The result is in `bin\`.
 3. Start `bin\BullDeck.exe` (or `start.bat`). For autostart, put a shortcut to `bin\BullDeck.exe --background` into `shell:startup`.
 
