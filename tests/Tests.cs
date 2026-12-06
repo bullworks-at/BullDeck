@@ -318,6 +318,7 @@ Assert(!Directory.EnumerateDirectories(Path.Combine(appDir, "plugins"), ".import
 Wait(() => app.Plugins.Plugins.Single().Running, "importiertes Plugin läuft");
 Wait(() => File.Exists(Path.Combine(newDir, "events.log")) && File.ReadAllText(Path.Combine(newDir, "events.log")).Contains("willAppear com.test.demo.counter"), "Taste bekommt willAppear vom neuen Plugin");
 Assert(app.Cfg.GetKey("main", 10)?["plugin"]?["settings"]?["count"]?.GetValue<int>() == 7, "Tasteneinstellungen bleiben beim Update");
+Assert((string?)app.Look(10)?["title_align"] == "top", "TitleAlignment aus dem Manifest");
 Assert((int)Get("api/state")["plugins"]![0]!["keys"]! == 3, "Belegung gezählt (Tasten 4, 5, 10)");
 
 Assert(Import(Encoding.UTF8.GetBytes("kein zip"), "x.zip").StatusCode == System.Net.HttpStatusCode.BadRequest, "kaputte Datei abgelehnt");

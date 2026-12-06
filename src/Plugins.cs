@@ -10,6 +10,8 @@ public sealed class ActionState
     public string? Image, Title;
     public bool ShowTitle = true;
     public string? TitleColor;
+    /// <summary>„top“, „middle“ oder „bottom“ aus dem Manifest (Stream Deck: TitleAlignment).</summary>
+    public string? TitleAlignment;
 }
 
 public sealed class PluginAction
@@ -90,6 +92,7 @@ public sealed class Plugin
                 {
                     Image = S(st, "Image"), Title = S(st, "Title"),
                     ShowTitle = B(st, "ShowTitle") ?? true, TitleColor = S(st, "TitleColor"),
+                    TitleAlignment = S(st, "TitleAlignment") is "top" or "middle" or "bottom" ? S(st, "TitleAlignment") : null,
                 });
             if (act.States.Count == 0) act.States.Add(new ActionState { Image = act.Icon });
             p.Actions.Add(act);

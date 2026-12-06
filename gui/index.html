@@ -459,6 +459,17 @@ function renderPanel() {
   label.value = spec.label ?? "";
   label.addEventListener("input", () => { spec.label = label.value; saveSoon(pos, spec); });
   pane.append(field("Anzeigetext", label, "Neue Zeile mit Enter."));
+  if (k.kind === "plugin") {
+    // Position des Titels über dem Bild des Plugins (wie „Titelausrichtung“ in der Stream-Deck-App)
+    const align = h("select", {},
+      h("option", { value: "" }, "Wie vom Plugin vorgesehen"),
+      h("option", { value: "top" }, "Oben"),
+      h("option", { value: "middle" }, "Mitte"),
+      h("option", { value: "bottom" }, "Unten"));
+    align.value = spec.title_align ?? "";
+    align.addEventListener("change", () => { if (align.value) spec.title_align = align.value; else delete spec.title_align; save(pos, spec); });
+    pane.append(field("Textposition", align));
+  }
 
   const iconBox = h("div", { class: "iconbox" + (spec.icon ? "" : " none") });
   if (spec.icon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1`, alt: "" }));
