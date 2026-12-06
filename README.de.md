@@ -18,7 +18,6 @@ Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit 
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`.
    Liegt das Repository von Teams Control in `plugins\teams`, baut `build.bat` es gleich mit nach `bin\plugins\`.
-3. Umstieg von der Vorgängerversion „fdeck“: `build.bat` entfernt deren alte Dateien, und BullDeck übernimmt beim ersten Start den Ordner `bin\fdeck-data` (Plugin-Einstellungen) als `bin\bulldeck-data`. Eine Autostart-Verknüpfung auf `fdeck-gui.exe` muss auf `BullDeck.exe --background` geändert werden.
 
 ## Starten
 
