@@ -350,7 +350,7 @@ if (Directory.Exists(teamsOut))
     var dir2 = Directory.CreateTempSubdirectory("teamscontrol-test").FullName;
     var app2Dir = Path.Combine(dir2, "app");
     CopyDir(Path.Combine(repo, "gui"), Path.Combine(app2Dir, "gui"));
-    var tp = Path.Combine(app2Dir, "io.github.bullworks-at.teamscontrol.sdPlugin");
+    var tp = Path.Combine(app2Dir, "com.github.bullworks-at.teamscontrol.sdPlugin");
     CopyDir(teamsOut, tp);
     if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(tp, "TeamsControl"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     var fakeFile = Path.Combine(dir2, "teams.json");
@@ -359,7 +359,7 @@ if (Directory.Exists(teamsOut))
     Teams("""{"running": true, "names": {}, "chat": false}""");
     Environment.SetEnvironmentVariable("TEAMSCONTROL_FAKE", fakeFile);
     var cfg2 = Path.Combine(dir2, "config.json");
-    JsonObject TK(string action, JsonObject? settings = null) => new() { ["plugin"] = new JsonObject { ["uuid"] = "io.github.bullworks-at.teamscontrol." + action, ["settings"] = settings ?? new JsonObject() } };
+    JsonObject TK(string action, JsonObject? settings = null) => new() { ["plugin"] = new JsonObject { ["uuid"] = "com.github.bullworks-at.teamscontrol." + action, ["settings"] = settings ?? new JsonObject() } };
     var keys2 = new JsonObject
     {
         ["1"] = TK("focus"), ["2"] = TK("answer"), ["6"] = TK("mute"), ["7"] = TK("camera"),
@@ -417,7 +417,7 @@ if (Directory.Exists(teamsOut))
     // Einstellungsseite ändert die Reaktion
     Teams("""{"running": true, "chat": false, "names": {"microphone-button": "Stummschalten"}}""");
     var pi13 = Get2(app2, "api/pi?pos=13");
-    Assert(((string?)pi13["url"])!.EndsWith("/plugins/io.github.bullworks-at.teamscontrol/pi.html"), "Teams-Einstellungsseite");
+    Assert(((string?)pi13["url"])!.EndsWith("/plugins/com.github.bullworks-at.teamscontrol/pi.html"), "Teams-Einstellungsseite");
     using (var pw = new ClientWebSocket())
     {
         pw.ConnectAsync(new Uri($"ws://127.0.0.1:{app2.Server!.Port}"), default).Wait();
