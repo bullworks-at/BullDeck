@@ -116,5 +116,28 @@ public sealed class Config
         return name;
     }
 
+    /// <summary>
+    /// Webseiten-Tasten ins OpenDeck-Format umstellen: aus {"action":{"type":"url","url":X}} wird
+    /// {"plugin":{"uuid":"com.amansprojects.starterpack.openurl","settings":{"down":X,…}}}.
+    /// Aktionen in Listen (mehrere Aktionen) bleiben, wie sie sind. true = etwas wurde geändert.
+    /// </summary>
+    public bool MigrateUrlKeys()
+    {
+        bool changed = false;
+        foreach (var page in PageNames.ToList())
+            foreach (var (_, node) in KeysOf(page).ToList())
+            {
+                if (node is not JsonObject key || key["action"] is not JsonObject a || (string?)a["type"] != "url") continue;
+                key.Remove("action");
+                key["plugin"] = new JsonObject
+                {
+                    ["uuid"] = StarterPack.OpenUrl,
+                    ["settings"] = new JsonObject { ["down"] = (string?)a["url"] ?? "", ["up"] = "", ["anticlockwise"] = "", ["clockwise"] = "" },
+                };
+                changed = true;
+            }
+        return changed;
+    }
+
     public string ToJson() => Root.ToJsonString(WriteOpts);
 }

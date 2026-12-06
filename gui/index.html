@@ -71,8 +71,14 @@
   .dot.on { background: var(--ok); }
   .dot.off { background: var(--danger); }
 
-  main { display: grid; grid-template-columns: 1fr minmax(320px, 400px); min-height: 0; }
-  .stage { display: grid; place-items: center; padding: 28px; overflow: auto; }
+  /* Deck links so breit wie nötig, der Rest gehört den Einstellungen rechts.
+     Rand links/rechts vom Deck: 40 % des früheren Abstands (Fensterbreite − 400 px Einstellungen − Deck) / 2,
+     mindestens 12 px. Gerätebreite = 5 Tasten + 4 Lücken à 14 px + Rahmen (≈ 112 px). */
+  main { display: grid; grid-template-columns: auto minmax(360px, 1fr); min-height: 0; }
+  .stage {
+    display: grid; place-items: center; overflow: auto;
+    padding: 28px max(12px, calc((100vw - 512px - 5 * var(--key)) * .2));
+  }
 
   /* Das Gerät */
   .device {
@@ -110,6 +116,10 @@
     width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
   }
   .field textarea { resize: vertical; min-height: 54px; }
+  .field input.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+  .field .check { display: flex; gap: 8px; align-items: center; }
+  .field .error { color: var(--danger); font-size: 12.5px; margin-top: 4px; }
+  .field code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
   .field textarea.code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; min-height: 150px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .iconbox { width: 52px; height: 52px; border-radius: 8px; background: #050506; display: grid; place-items: center; overflow: hidden; flex: none; }
@@ -232,7 +242,7 @@
 <footer id="plugins"></footer>
 
 <div class="menu" id="menu" hidden role="menu"></div>
-<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp" hidden>
+<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp,.ico,.svg" hidden>
 <input type="file" id="pluginFile" accept=".streamDeckPlugin,.zip" multiple hidden>
 
 <dialog class="plugins" id="updateDlg" aria-labelledby="updateDlgTitle">
@@ -483,7 +493,14 @@ window.addEventListener("drop", e => {
   importPlugins(e.dataTransfer.files);
 });
 
-function render() { renderHeader(); renderDeck(); renderPanel(); renderPlugins(); }
+// Die rechte Seite nicht neu aufbauen, solange dort getippt wird – sonst gehen Zeichen verloren,
+// die nach dem automatischen Speichern eingegeben wurden, und der Cursor springt aus dem Feld.
+let panelPos = null;
+function editingPanel() {
+  const a = document.activeElement;
+  return panelPos === selected && a && $("#side").contains(a) && a.matches("input, textarea, select");
+}
+function render() { renderHeader(); renderDeck(); if (!editingPanel()) renderPanel(); renderPlugins(); }
 
 // ------------------------------------------------------------ Bearbeiten
 let saveTimer = null;
@@ -518,6 +535,7 @@ function field(labelText, input, help) {
 }
 
 function renderPanel() {
+  panelPos = selected;
   const side = $("#side");
   if (!selected) {
     piContext = null;
@@ -566,14 +584,12 @@ function renderPanel() {
 
   pane.append(h("hr"));
   const t = Array.isArray(spec.action) ? "multi" : spec.action?.type;
-  if (k.kind === "plugin") {
+  if (k.kind === "opendeck") {
+    openDeckFields(pane, pos, spec);
+  } else if (k.kind === "plugin") {
     const pl = S.plugins.find(p => p.actions.some(a => a.uuid === spec.plugin.uuid));
     pane.append(h("p", { class: "sub" }, pl ? `Aktion „${pl.actions.find(a => a.uuid === spec.plugin.uuid).name}“ aus ${pl.name}` : `Plugin fehlt: ${spec.plugin.uuid}`));
     if (pl && !pl.running) pane.append(h("p", { class: "offline-note" }, `${pl.name} läuft nicht${pl.error ? ": " + pl.error : "."}`));
-  } else if (t === "url") {
-    const url = h("input", { type: "url", placeholder: "https://…", value: spec.action.url ?? "" });
-    url.addEventListener("input", () => { spec.action.url = url.value.trim(); saveSoon(pos, spec); });
-    pane.append(field("Adresse", url, "Wird im Standardbrowser geöffnet."));
   } else if (t === "hotkey") {
     const rec = h("input", { type: "text", class: "recorder", value: spec.action.keys ?? "", placeholder: "Klicken und Tasten drücken" });
     rec.addEventListener("focus", () => rec.classList.add("listening"));
@@ -617,6 +633,68 @@ function renderPanel() {
   if (k.kind === "plugin" && k.hasPi && k.context) loadInspector(pos, k.context, side);
 }
 
+// Aktionen wie im „OpenDeck Starter Pack“: gleiche UUIDs und Einstellungen (down/up …) wie in OpenDeck
+const OD = {
+  run: "com.amansprojects.starterpack.runcommand",
+  url: "com.amansprojects.starterpack.openurl",
+  input: "com.amansprojects.starterpack.inputsimulation",
+};
+function openDeckSettings(uuid) {
+  return uuid === OD.run ? { down: "", up: "", rotate: "", file: "", show: false } : { down: "", up: "", anticlockwise: "", clockwise: "" };
+}
+
+function openDeckFields(pane, pos, spec) {
+  const uuid = spec.plugin.uuid;
+  const st = Object.assign(openDeckSettings(uuid), spec.plugin.settings || {});
+  spec.plugin.settings = st;
+  const input = (key, placeholder, onChange) => {
+    const el = h("input", { type: "text", class: "mono", placeholder, value: st[key] ?? "", spellcheck: "false" });
+    el.addEventListener("input", () => { st[key] = el.value; saveSoon(pos, spec); onChange?.(el.value); });
+    return el;
+  };
+  if (uuid === OD.run) {
+    pane.append(field("Beim Drücken", input("down", "z. B. notepad oder start ms-settings:"), "Läuft wie in OpenDeck mit cmd /C im Benutzerordner."));
+    pane.append(field("Beim Loslassen", input("up", "optional")));
+    pane.append(field("Ausgabe in Datei schreiben", input("file", "optional, z. B. C:\\Temp\\ausgabe.txt")));
+    const show = h("input", { type: "checkbox" });
+    show.checked = !!st.show;
+    show.addEventListener("change", () => { st.show = show.checked; save(pos, spec); });
+    pane.append(h("div", { class: "field" }, h("label", { class: "check" }, show, "Ausgabe auf der Taste anzeigen"),
+      h("div", { class: "help" }, "Ersetzt nach dem Ausführen den Anzeigetext der Taste.")));
+  } else if (uuid === OD.url) {
+    pane.append(field("Beim Drücken", input("down", "https://…"), "Wird mit dem zuständigen Programm geöffnet (Browser, Mail …)."));
+    pane.append(field("Beim Loslassen", input("up", "optional, z. B. mailto:")));
+  } else if (uuid === OD.input) {
+    const check = err => {
+      let timer;
+      return value => {
+        clearTimeout(timer);
+        if (!value.trim()) { err.textContent = ""; return; }
+        timer = setTimeout(async () => {
+          try { const r = await api("/api/inputsim/check", { text: value }); err.textContent = r.error ? "Fehler: " + r.error : ""; }
+          catch { /* Verbindung kurz weg – nichts anzeigen */ }
+        }, 300);
+      };
+    };
+    for (const [key, label, placeholder] of [["down", "Beim Drücken", "z. B. [k(ctrl,p), k(uni('c')), k(ctrl,r)]"], ["up", "Beim Loslassen", "optional"]]) {
+      const err = h("div", { class: "error" });
+      const validate = check(err);
+      const el = input(key, placeholder, validate);
+      pane.append(h("div", { class: "field" }, h("label", {}, label), el, err));
+      validate(el.value);
+    }
+    pane.append(h("div", { class: "field" }, h("div", { class: "help" },
+      "Schreibweise wie in OpenDeck: eine Liste in [ ], Einträge mit Komma getrennt. Beispiele: ",
+      h("code", {}, "[k(ctrl,p), k(uni('c')), k(ctrl,r)]"), " = Strg+C · ",
+      h("code", {}, "[t(\"Hallo\")]"), " tippt Text · ",
+      h("code", {}, "[k(Meta), k(F5)]"), " · ",
+      h("code", {}, "[m(10,10,r), b(l)]"), " bewegt die Maus und klickt · ",
+      h("code", {}, "[s(3)]"), " scrollt. ",
+      "Richtung: p = drücken, r = loslassen, ohne Angabe = beides. ",
+      "Tastennamen wie in enigo (Groß-/Kleinschreibung beachten): ctrl, Shift, Alt, Meta, Return, Tab, Escape, Space, Backspace, Delete, UpArrow, F1 … F24, VolumeUp, MediaPlayPause …")));
+  }
+}
+
 async function loadInspector(pos, context, side) {
   let info;
   try { info = await api(`/api/pi?pos=${pos}`); } catch { return; }
@@ -654,16 +732,24 @@ function comboOf(e) {
   return [...mods, key].join("+");
 }
 
-function chooseIcon(pos, spec) {
+// Icon wählen: Windows-Dialog „Öffnen“ direkt im Ordner bin\icons (öffnet BullDeck selbst, weil der
+// Dateidialog des Browsers immer im zuletzt benutzten Ordner startet). Geht das nicht, Dialog des Browsers.
+async function chooseIcon(pos, spec) {
+  const use = async path => { spec.icon = path; await save(pos, spec); renderPanel(); };
+  try {
+    const r = await api("/api/icon/browse", {});
+    if (r.path) await use(r.path);
+    return;
+  } catch (e) {
+    if (!/Dateidialog nicht verfügbar/.test(e.message)) { alert(e.message); return; }
+  }
   const inp = $("#iconFile");
   inp.value = "";
   inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
     const r = await fetch(`/api/icon?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
     if (!r.ok) { alert(await r.text()); return; }
-    spec.icon = (await r.json()).path;
-    await save(pos, spec);
-    renderPanel();
+    await use((await r.json()).path);
   };
   inp.click();
 }
@@ -716,8 +802,10 @@ function openMenu(pos, x, y) {
     setTimeout(() => $("#side input:not([type=color]):not([type=file]), #side textarea")?.focus(), 50);
   };
   const standard = [
-    mi("HTTP-Link", { run: set({ label: "Link", action: { type: "url", url: "" } }) }),
     mi("Shortcut", { run: set({ label: "Shortcut", action: { type: "hotkey", keys: "" } }) }),
+    mi("Programm/Befehl starten", { run: set({ label: "Befehl", plugin: { uuid: OD.run, settings: openDeckSettings(OD.run) } }) }),
+    mi("Webseite öffnen", { run: set({ label: "Webseite", plugin: { uuid: OD.url, settings: openDeckSettings(OD.url) } }) }),
+    mi("Eingabe simulieren", { run: set({ label: "Eingabe", plugin: { uuid: OD.input, settings: openDeckSettings(OD.input) } }) }),
     mi("Untermenü", { run: async () => {
       const name = prompt("Name des Untermenüs:", "Untermenü");
       if (name === null) return;
@@ -752,8 +840,10 @@ $("#page").addEventListener("change", async e => { S = await api("/api/open", { 
 function rasterize(id, svg) {
   const img = new Image();
   img.onload = () => {
+    // Seitenverhältnis behalten (nicht quadratische SVGs nicht verzerren)
     const c = document.createElement("canvas"); c.width = c.height = 288;
-    c.getContext("2d").drawImage(img, 0, 0, 288, 288);
+    const w = img.naturalWidth || 288, ht = img.naturalHeight || 288, k = 288 / Math.max(w, ht);
+    c.getContext("2d").drawImage(img, (288 - w * k) / 2, (288 - ht * k) / 2, w * k, ht * k);
     const png = c.toDataURL("image/png").split(",")[1];
     ws?.send(JSON.stringify({ event: "raster", id, png }));
   };

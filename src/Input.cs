@@ -2,10 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace BullDeck;
 
-/// <summary>Tastendrücke über SendInput simulieren.</summary>
+/// <summary>Tastendrücke und Maus über SendInput simulieren.</summary>
 public static class Input
 {
-    const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_UNICODE = 4;
+    const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_UNICODE = 4, KEYEVENTF_SCANCODE = 8;
+    const uint MOUSEEVENTF_MOVE = 0x1, MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4, MOUSEEVENTF_RIGHTDOWN = 0x8, MOUSEEVENTF_RIGHTUP = 0x10,
+               MOUSEEVENTF_MIDDLEDOWN = 0x20, MOUSEEVENTF_MIDDLEUP = 0x40, MOUSEEVENTF_XDOWN = 0x80, MOUSEEVENTF_XUP = 0x100,
+               MOUSEEVENTF_WHEEL = 0x800, MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_ABSOLUTE = 0x8000;
 
     [StructLayout(LayoutKind.Sequential)]
     struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }
@@ -18,6 +21,9 @@ public static class Input
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
     [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
 
     static readonly Dictionary<string, ushort> Names = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -87,4 +93,62 @@ public static class Input
         }
         Send(l);
     }
+
+    // ------------------------------------------------------------------ Einzelne Ereignisse (für „Eingabe simulieren“)
+
+    /// <summary>Virtuellen Tastencode für ein Zeichen im aktuellen Tastaturlayout (−1 = keiner).</summary>
+    public static short VkForChar(char c) => VkKeyScanW(c);
+
+    /// <summary>Taste drücken und/oder loslassen.</summary>
+    public static void KeyEvent(ushort vk, bool extended, bool press, bool release)
+    {
+        var flags = extended ? KEYEVENTF_EXTENDEDKEY : 0;
+        var l = new List<INPUT>();
+        if (press) l.Add(new INPUT { type = INPUT_KEYBOARD, u = new UNION { k = new KEYBDINPUT { wVk = vk, dwFlags = flags } } });
+        if (release) l.Add(new INPUT { type = INPUT_KEYBOARD, u = new UNION { k = new KEYBDINPUT { wVk = vk, dwFlags = flags | KEYEVENTF_KEYUP } } });
+        Send(l);
+    }
+
+    /// <summary>Taste über ihren Scancode drücken und/oder loslassen.</summary>
+    public static void ScanEvent(ushort scan, bool press, bool release)
+    {
+        var l = new List<INPUT>();
+        if (press) l.Add(new INPUT { type = INPUT_KEYBOARD, u = new UNION { k = new KEYBDINPUT { wScan = scan, dwFlags = KEYEVENTF_SCANCODE } } });
+        if (release) l.Add(new INPUT { type = INPUT_KEYBOARD, u = new UNION { k = new KEYBDINPUT { wScan = scan, dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP } } });
+        Send(l);
+    }
+
+    static INPUT Mouse(uint flags, int dx = 0, int dy = 0, uint data = 0) =>
+        new() { type = INPUT_MOUSE, u = new UNION { m = new MOUSEINPUT { dx = dx, dy = dy, data = data, flags = flags } } };
+
+    /// <summary>Maustaste (left, right, middle, back, forward) drücken und/oder loslassen.</summary>
+    public static void MouseButton(string button, bool press, bool release)
+    {
+        var (down, up, data) = button switch
+        {
+            "left" => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0u),
+            "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0u),
+            "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0u),
+            "back" => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1u),
+            "forward" => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2u),
+            _ => throw new ArgumentException($"Unbekannte Maustaste: {button}"),
+        };
+        var l = new List<INPUT>();
+        if (press) l.Add(Mouse(down, data: data));
+        if (release) l.Add(Mouse(up, data: data));
+        Send(l);
+    }
+
+    /// <summary>Mauszeiger bewegen: absolut in Pixeln des Hauptbildschirms oder relativ zur aktuellen Position.</summary>
+    public static void MoveMouse(int x, int y, bool relative)
+    {
+        if (relative && GetCursorPos(out var p)) { x += p.X; y += p.Y; }
+        long w = Math.Max(1, GetSystemMetrics(0) - 1), h = Math.Max(1, GetSystemMetrics(1) - 1);   // SM_CXSCREEN, SM_CYSCREEN
+        int nx = (int)((x * 65535L + w / 2 * Math.Sign(x)) / w), ny = (int)((y * 65535L + h / 2 * Math.Sign(y)) / h);
+        Send([Mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, nx, ny)]);
+    }
+
+    /// <summary>Mausrad: delta in 1/120 Rasten; vertikal positiv = nach unten, horizontal positiv = nach rechts.</summary>
+    public static void Wheel(int delta, bool horizontal) =>
+        Send([horizontal ? Mouse(MOUSEEVENTF_HWHEEL, data: unchecked((uint)delta)) : Mouse(MOUSEEVENTF_WHEEL, data: unchecked((uint)-delta))]);
 }

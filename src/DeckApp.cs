@@ -31,6 +31,7 @@ public sealed partial class DeckApp
     readonly Dictionary<int, string> _shown = new();          // was zuletzt auf dem Gerät war (je Position)
     readonly Dictionary<int, int> _version = new();           // für die GUI-Vorschau
     readonly Dictionary<string, KeyInstance> _instances = new();
+    readonly Dictionary<(string page, int pos), string> _commandOutput = new();   // „Ausgabe auf der Taste“ (Run Command)
     DateTime _mtime, _lastActivity = DateTime.Now;
     Actions _actions;
     bool _deckErrorLogged;
@@ -53,6 +54,7 @@ public sealed partial class DeckApp
         _cacheDir = Path.Combine(_dataDir, "cache");
         Directory.CreateDirectory(_cacheDir);
         Cfg = Config.Load(_configPath);
+        if (Cfg.MigrateUrlKeys()) File.WriteAllText(_configPath, Cfg.ToJson());
         _mtime = File.GetLastWriteTimeUtc(_configPath);
         _actions = new Actions(this, Cfg);
         Page = Cfg.StartPage;
@@ -281,7 +283,8 @@ public sealed partial class DeckApp
     public JsonObject? Look(int pos)
     {
         var raw = KeySpec(pos);
-        if (raw?["plugin"] is not JsonObject pl) return raw;
+        if (raw?["plugin"] is not JsonObject pl) return WithUsableIcon(raw);
+        if (BuiltinAction(raw) is { } builtin) return WithUsableIcon(BuiltinLook(pos, raw, builtin));
         var r = new JsonObject { ["bg"] = (string?)raw["bg"] ?? "#000000", ["title_overlay"] = true };
         foreach (var k in new[] { "fg", "font_size", "title_align" }) if (raw[k] != null) r[k] = raw[k]!.DeepClone();
         var inst = InstanceAt(pos);
@@ -289,13 +292,13 @@ public sealed partial class DeckApp
         {
             // Plugin fehlt oder ist nicht installiert
             r["label"] = (string?)raw["label"] ?? (Plugins.Actions.ContainsKey((string?)pl["uuid"] ?? "") ? "" : "Plugin\nfehlt");
-            if ((string?)raw["icon"] is { } ic) r["icon"] = ic;
+            if (UsableIcon((string?)raw["icon"]) is { } ic) r["icon"] = ic;
             return r;
         }
         if (inst.Flash != null && Environment.TickCount64 < inst.FlashUntil)
             return new JsonObject { ["bg"] = inst.Flash == "ok" ? "#2e7d32" : "#c62828", ["label"] = inst.Flash == "ok" ? "✔" : "!", ["font_size"] = 40 };
         var stDef = inst.Action.States.Count > inst.State ? inst.Action.States[inst.State] : null;
-        var icon = (string?)raw["icon"]
+        var icon = UsableIcon((string?)raw["icon"])
                    ?? Materialize(inst.Images.TryGetValue(inst.State, out var si) ? si : inst.Images.TryGetValue(-1, out var ai) ? ai : ResolvePluginImage(inst.Action.Plugin, stDef?.Image ?? inst.Action.Icon));
         if (icon != null) r["icon"] = icon;
         var title = (string?)raw["label"]
@@ -303,6 +306,52 @@ public sealed partial class DeckApp
         if (stDef?.ShowTitle != false && !string.IsNullOrEmpty(title)) r["label"] = title;
         if (r["fg"] == null && stDef?.TitleColor is { } tc) r["fg"] = tc;
         if (r["title_align"] == null && stDef?.TitleAlignment is { } ta2) r["title_align"] = ta2;
+        return r;
+    }
+
+    /// <summary>
+    /// Eigenes Tasten-Icon in eine Datei umsetzen, die das Zeichnen lesen kann: .ico → größte Größe als PNG,
+    /// .svg → vom Browser gerastert (bis dahin null). Andere Formate unverändert.
+    /// </summary>
+    string? UsableIcon(string? icon)
+    {
+        if (string.IsNullOrEmpty(icon)) return icon;
+        var path = Path.IsPathRooted(icon) ? icon : Path.Combine(_baseDir, icon);
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".ico") return IconFiles.IcoAsPng(path, _cacheDir);
+        if (ext == ".svg")
+        {
+            try { return Materialize(SvgRef(File.ReadAllText(path))); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn($"Icon nicht lesbar: {path}"); return null; }
+        }
+        return icon;
+    }
+
+    JsonObject? WithUsableIcon(JsonObject? look)
+    {
+        if ((string?)look?["icon"] is not { } icon) return look;
+        var usable = UsableIcon(icon);
+        if (usable == icon) return look;
+        var r = (JsonObject)look!.DeepClone();
+        if (usable == null) r.Remove("icon"); else r["icon"] = usable;
+        return r;
+    }
+
+    /// <summary>OpenDeck-Aktion, die BullDeck selbst ausführt (UUID, Einstellungen) – null, wenn ein Plugin zuständig ist.</summary>
+    (string uuid, JsonObject settings)? BuiltinAction(JsonObject? spec)
+    {
+        if (spec?["plugin"] is not JsonObject pl || (string?)pl["uuid"] is not { } uuid) return null;
+        if (!StarterPack.Handles(uuid) || Plugins.Actions.ContainsKey(uuid)) return null;
+        return (uuid, pl["settings"] as JsonObject ?? new JsonObject());
+    }
+
+    JsonObject BuiltinLook(int pos, JsonObject raw, (string uuid, JsonObject settings) b)
+    {
+        var r = (JsonObject)raw.DeepClone();
+        r.Remove("plugin");
+        bool show = b.settings["show"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
+        if (show && _commandOutput.TryGetValue((Page, pos), out var output)) r["label"] = output;
+        else if (r["label"] == null) r["label"] = StarterPack.Actions[b.uuid].Label;
         return r;
     }
 
@@ -408,6 +457,20 @@ public sealed partial class DeckApp
         lock (_sync)
         {
             var spec = KeySpec(pos);
+            if (BuiltinAction(spec) is { } b)
+            {
+                var page = Page;
+                void Show(string text)
+                {
+                    lock (_sync)
+                    {
+                        _commandOutput[(page, pos)] = text;
+                        if (Page == page) RenderKeys([pos]);
+                    }
+                }
+                StarterPack.Run(b.uuid, (JsonObject)b.settings.DeepClone(), down, up, Show);
+                return;
+            }
             if (spec?["plugin"] != null)
             {
                 var inst = InstanceAt(pos);
@@ -446,6 +509,11 @@ public sealed partial class DeckApp
         {
             Thread.Sleep(150); // Editor fertig schreiben lassen
             var n = Config.Load(_configPath);
+            if (n.MigrateUrlKeys())
+            {
+                File.WriteAllText(_configPath, n.ToJson());
+                _mtime = File.GetLastWriteTimeUtc(_configPath);
+            }
             lock (_sync)
             {
                 Cfg = n;

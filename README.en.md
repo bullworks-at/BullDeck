@@ -11,7 +11,7 @@ BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro dec
 
 ## Features
 
-- **Editor:** right-click a key to assign an action. *Standard* actions (open a link, keyboard shortcut, sub-page, back) are always at the top; below them every installed plugin lists its actions. Set a label, an icon and a background per key, drag keys to move them, double-click to try them.
+- **Editor:** right-click a key to assign an action. *Standard* actions (keyboard shortcut, run a command, open a URL, simulate input, sub-page, back) are always at the top; run command, open URL and simulate input are stored exactly like OpenDeck's built-in Starter Pack actions (same UUIDs and settings), so they work without a plugin; below them every installed plugin lists its actions. Set a label, an icon (PNG, JPG, GIF, BMP, ICO or SVG; the file dialog opens in the `icons` folder next to `config.json`; images from elsewhere are copied to `icons\user`) and a background per key, drag keys to move them, double-click to try them.
 - **Plugins in the Stream Deck format** (`*.sdPlugin` folders with `manifest.json`), so many existing Stream Deck and OpenDeck plugins work. Import `.streamDeckPlugin` / `.zip` files by dropping them onto the window, update and delete them under *Manage plugins*.
 - Plugins can be native programs, Node.js scripts or HTML pages (run in a hidden Microsoft Edge). Property inspectors (plugin settings pages) appear in the editor.
 - Shows the installed version; when a newer release is published on GitHub, *Update* downloads and installs it (settings and plugins are kept).
@@ -40,7 +40,8 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 
 ## Plugins by the same author
 
-- [Teams Control](https://github.com/bullworks-at/teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
+- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
+- [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – keys with icons from your installed Autodesk Fusion, kept across Fusion updates.
 
 ## License and notices
 
