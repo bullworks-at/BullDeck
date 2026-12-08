@@ -63,6 +63,17 @@ public sealed class Deck : IDisposable
         Send(Protocol.Flush());
     }
 
+    /// <summary>
+    /// Bildspeicher des Geräts leeren: alle Tasten gemeinsam und zusätzlich jede einzeln löschen,
+    /// damit keine alten Bilder (z. B. aus früheren Tests) im Gerät zurückbleiben.
+    /// </summary>
+    public void ClearMemory(IEnumerable<int> imageKeys)
+    {
+        Send(Protocol.ClearAll());
+        foreach (var k in imageKeys) Send(Protocol.ClearKey(k));
+        Send(Protocol.Flush());
+    }
+
     public void SetBrightness(int p) => Send(Protocol.Brightness(p));
     public void Flush() => Send(Protocol.Flush());
     public void Sleep() => Send(Protocol.ScreenOff());
@@ -79,9 +90,27 @@ public sealed class Deck : IDisposable
         if (flush) Flush();
     }
 
+    /// <summary>Tastenereignisse: der Lesethread stellt sie hier ein, ein eigener Thread arbeitet sie der Reihe nach ab.</summary>
+    readonly System.Collections.Concurrent.BlockingCollection<(int key, int state)> _keys = new();
+
     public void Start(double heartbeatSeconds)
     {
         _reader = new Thread(ReadLoop) { IsBackground = true, Name = "deck-read" };
+        // Tasten nicht im Lesethread verarbeiten: Ein Seitenwechsel schickt viele Bilder ans Gerät. Würde der
+        // Lesethread so lange blockieren, holt niemand die nächste Meldung des Geräts ab (z. B. „Taste losgelassen“),
+        // und das Gerät übernimmt in der Zeit nicht alle Bilder.
+        new Thread(() =>
+        {
+            try
+            {
+                foreach (var (key, state) in _keys.GetConsumingEnumerable(_stop.Token))
+                {
+                    try { KeyEvent?.Invoke(key, state); }
+                    catch (Exception e) { Log.Error("Fehler bei Taste: " + e.Message); }
+                }
+            }
+            catch (OperationCanceledException) { }
+        }) { IsBackground = true, Name = "deck-keys" }.Start();
         _hb = new Thread(() =>
         {
             var t = TimeSpan.FromSeconds(heartbeatSeconds);
@@ -108,11 +137,7 @@ public sealed class Deck : IDisposable
                 return;
             }
             Log.Debug("IN " + Convert.ToHexString(data, 0, Math.Min(16, data.Length)));
-            if (Protocol.ParseKey(data) is { } ev)
-            {
-                try { KeyEvent?.Invoke(ev.key, ev.state); }
-                catch (Exception e) { Log.Error("Fehler bei Taste: " + e.Message); }
-            }
+            if (Protocol.ParseKey(data) is { } ev) _keys.Add((ev.key, ev.state));
         }
     }
 

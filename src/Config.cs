@@ -49,6 +49,20 @@ public sealed class Config
 
     public static Config Load(string path) => Parse(File.ReadAllText(path));
 
+    /// <summary>Deaktivierte Plugins („disabled_plugins“: Kennungen). Sie werden nicht gestartet; ihre Tasten bleiben erhalten.</summary>
+    public HashSet<string> DisabledPlugins =>
+        Root["disabled_plugins"] is JsonArray a
+            ? a.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).Where(s => !string.IsNullOrEmpty(s)).Cast<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    public void SetPluginDisabled(string uuid, bool disabled)
+    {
+        var set = DisabledPlugins;
+        if (disabled) set.Add(uuid); else set.Remove(uuid);
+        if (set.Count == 0) Root.Remove("disabled_plugins");
+        else Root["disabled_plugins"] = new JsonArray(set.Order(StringComparer.OrdinalIgnoreCase).Select(s => (JsonNode)s).ToArray());
+    }
+
     public static Config Parse(string json)
     {
         var root = JsonNode.Parse(json, documentOptions: Opts)!.AsObject();
@@ -105,6 +119,53 @@ public sealed class Config
         foreach (var (k, v) in all.OrderBy(e => int.TryParse(e.Key, out var n) ? n : int.MaxValue))
             keys[k] = v;
     }
+
+    /// <summary>Seiten, die eine Taste als Untermenü öffnet (auch in Aktionslisten).</summary>
+    public static IEnumerable<string> PageTargets(JsonNode? key)
+    {
+        static IEnumerable<string> Walk(JsonNode? a)
+        {
+            if (a is JsonArray arr) { foreach (var x in arr) foreach (var n in Walk(x)) yield return n; }
+            else if (a is JsonObject o)
+            {
+                if ((string?)o["type"] == "page" && (string?)o["page"] is { Length: > 0 } p) yield return p;
+                if (o["actions"] is JsonArray inner) foreach (var n in Walk(inner)) yield return n;
+            }
+        }
+        return key is JsonObject k ? Walk(k["action"]) : [];
+    }
+
+    /// <summary>
+    /// Alle Untermenüs, die an einer Taste hängen, samt weiterer Untermenüs darin.
+    /// Die Startseite, <paramref name="keepPage"/> und Seiten, auf die noch andere Tasten verweisen, bleiben.
+    /// </summary>
+    public List<string> SubPagesOf(JsonNode? key, string keepPage)
+    {
+        var set = new HashSet<string>();
+        var todo = new Queue<string>(PageTargets(key));
+        while (todo.Count > 0)
+        {
+            var n = todo.Dequeue();
+            if (n == StartPage || n == keepPage || !HasPage(n) || !set.Add(n)) continue;
+            foreach (var (_, k) in KeysOf(n)) foreach (var t in PageTargets(k)) todo.Enqueue(t);
+        }
+        // Seiten ausnehmen, die auch von außerhalb (nicht über diese Taste) erreicht werden
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            foreach (var page in PageNames.Where(p => !set.Contains(p)).ToList())
+                foreach (var (pos, k) in KeysOf(page))
+                {
+                    if (ReferenceEquals(k, key)) continue;
+                    foreach (var t in PageTargets(k))
+                        if (set.Remove(t)) changed = true;
+                }
+        }
+        return set.ToList();
+    }
+
+    /// <summary>Seite löschen (die Startseite bleibt immer).</summary>
+    public bool RemovePage(string name) => name != StartPage && PagesNode.Remove(name);
 
     /// <summary>Neue, eindeutige Seite anlegen (für Untermenüs).</summary>
     public string NewPageName(string wish)

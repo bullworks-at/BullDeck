@@ -33,8 +33,12 @@ public sealed class Plugin
     public string? CodePath, PropertyInspectorPath, Error;
     public List<PluginAction> Actions = [];
     public Process? Process;
+    /// <summary>Protokoll der Plugin-Ausgabe (bulldeck-data\logs\&lt;uuid&gt;.log); wird beim Beenden geschlossen.</summary>
+    public StreamWriter? LogWriter;
     public WsConnection? Socket;
     public volatile bool Stopping;
+    /// <summary>In der Konfiguration deaktiviert: wird nicht gestartet, Tasten bleiben erhalten.</summary>
+    public bool Disabled;
     public bool Running => Socket?.Open == true;
 
     static readonly JsonDocumentOptions Opts = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -143,7 +147,16 @@ public sealed class PluginHost : IDisposable
             }
     }
 
-    public void StartAll() { foreach (var p in Plugins) Start(p); }
+    public void StartAll() { foreach (var p in Plugins) if (!p.Disabled) Start(p); }
+
+    /// <summary>Plugin aktivieren (starten) bzw. deaktivieren (beenden).</summary>
+    public void SetDisabled(Plugin p, bool disabled)
+    {
+        if (p.Disabled == disabled) return;
+        p.Disabled = disabled;
+        if (disabled) { Stop(p); Log.Info($"Plugin deaktiviert: {p.Name}"); }
+        else { p.Stopping = false; p.Error = null; Log.Info($"Plugin aktiviert: {p.Name}"); Start(p); }
+    }
 
     /// <summary>Ein (neu importiertes) Plugin laden und starten.</summary>
     public Plugin Add(string dir)
@@ -186,6 +199,33 @@ public sealed class PluginHost : IDisposable
             catch (Exception e) { Log.Warn($"{p.Name} beenden: {e.Message}"); }
             p.Process = null;
         }
+        CloseLog(p);
+    }
+
+    static void CloseLog(Plugin p)
+    {
+        var w = p.LogWriter; p.LogWriter = null;
+        if (w == null) return;
+        try { lock (w) w.Dispose(); } catch (Exception) { }
+    }
+
+    /// <summary>
+    /// Protokolldatei öffnen. Andere Programme dürfen mitlesen. Ist die Datei trotzdem gesperrt
+    /// (z. B. von einem hängengebliebenen alten Prozess), wird eine Datei mit Zeitstempel verwendet.
+    /// </summary>
+    static StreamWriter OpenLog(string logDir, string uuid, out string file)
+    {
+        file = Path.Combine(logDir, uuid + ".log");
+        try { return Writer(file); }
+        catch (IOException e)
+        {
+            var alt = Path.Combine(logDir, $"{uuid}-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+            Log.Warn($"Protokoll {file} ist gesperrt ({e.Message}) – schreibe nach {alt}");
+            file = alt;
+            return Writer(file);
+        }
+        static StreamWriter Writer(string f) =>
+            new(new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
     }
 
     void Start(Plugin p)
@@ -228,12 +268,19 @@ public sealed class PluginHost : IDisposable
         {
             var logDir = Path.Combine(_dataDir, "logs");
             Directory.CreateDirectory(logDir);
-            var logFile = Path.Combine(logDir, p.Uuid + ".log");
+            CloseLog(p);
+            var w = OpenLog(logDir, p.Uuid, out var logFile);
+            p.LogWriter = w;
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            var w = new StreamWriter(logFile, append: false) { AutoFlush = true };
-            proc.OutputDataReceived += (_, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
-            proc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (w) w.WriteLine("ERR " + e.Data); };
-            proc.Exited += (_, _) => { if (!p.Stopping) Log.Warn($"Plugin {p.Name} beendet (Code {SafeExit(proc)}) – Protokoll: {logFile}"); };
+            void Write(string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
+            proc.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data != null) Write("ERR " + e.Data); };
+            proc.Exited += (_, _) =>
+            {
+                if (!p.Stopping) Log.Warn($"Plugin {p.Name} beendet (Code {SafeExit(proc)}) – Protokoll: {logFile}");
+                try { proc.WaitForExit(); } catch (Exception) { }   // restliche Ausgabe noch ins Protokoll
+                if (p.LogWriter == w) CloseLog(p);
+            };
             proc.Start();
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
@@ -243,12 +290,13 @@ public sealed class PluginHost : IDisposable
             _ = Task.Delay(TimeSpan.FromSeconds(20)).ContinueWith(_ =>
             {
                 if (p.Running || p.Stopping || p.Error != null || p.Process != proc) return;
-                p.Error = $"meldet sich nicht – Protokoll: bulldeck-data\\logs\\{p.Uuid}.log";
+                p.Error = $"meldet sich nicht – Protokoll: bulldeck-data\\logs\\{Path.GetFileName(logFile)}";
                 Log.Warn($"{p.Name} hat sich nach 20 s nicht verbunden (Prozess {(proc.HasExited ? $"beendet, Code {SafeExit(proc)}" : "läuft")})");
             });
         }
         catch (Exception e)
         {
+            CloseLog(p);
             p.Error = ext is ".js" or ".mjs" or ".cjs" && e is System.ComponentModel.Win32Exception
                 ? "Braucht Node.js – bitte von nodejs.org installieren und BullDeck neu starten"
                 : "Start fehlgeschlagen: " + e.Message;

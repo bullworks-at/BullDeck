@@ -1,9 +1,19 @@
 @echo off
 cd /d "%~dp0"
-echo Beende laufendes BullDeck (sonst sind die Dateien gesperrt) ...
-taskkill /im BullDeckHost.exe /f >nul 2>&1
-taskkill /im TeamsControl.exe /f >nul 2>&1
-taskkill /im FusionIcons.exe /f >nul 2>&1
+echo Beende alle Teile von BullDeck (sonst sind die Dateien gesperrt) ...
+rem 1. Oberflaeche und Hintergrunddienst samt allen gestarteten Programmen (Prozessbaum)
+taskkill /im BullDeck.exe /t /f >nul 2>&1
+taskkill /im BullDeckHost.exe /t /f >nul 2>&1
+rem 2. Was sonst noch zu BullDeck gehoert: Programme aus bin\ (Plugins), Node-Plugins und
+rem    unsichtbares Edge mit Profil in bin\bulldeck-data sowie das App-Fenster (Profil %LOCALAPPDATA%\BullDeck\gui).
+rem    Andere Programme (z. B. dein normales Edge oder andere Node-Programme) bleiben unberuehrt.
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$bin = Join-Path (Get-Location) 'bin'; $gui = Join-Path $env:LOCALAPPDATA 'BullDeck\gui';" ^
+  "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and (" ^
+  "  ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($bin + '\', 'OrdinalIgnoreCase')) -or" ^
+  "  ($_.CommandLine -and ($_.CommandLine.IndexOf($bin + '\', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or" ^
+  "                        $_.CommandLine.IndexOf($gui, [StringComparison]::OrdinalIgnoreCase) -ge 0))) } |" ^
+  "ForEach-Object { Write-Host ('  beende ' + $_.Name + ' (' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 timeout /t 1 /nobreak >nul
 
 echo Baue BullDeckHost.exe (Deck, Plugins, Schnittstelle) ...
@@ -33,6 +43,20 @@ rem Fusion Icons ist ebenfalls ein eigenes Repository (github.com/bullworks-at/B
 if exist ..\BullDeck-fusion-icons\FusionIcons.csproj (
   echo Baue Plugin Fusion Icons ...
   dotnet publish ..\BullDeck-fusion-icons\FusionIcons.csproj -c Release -o bin\plugins\com.github.bullworks-at.fusionicons.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Sound Control ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-sound-control).
+if exist ..\BullDeck-sound-control\SoundControl.csproj (
+  echo Baue Plugin Sound Control ...
+  dotnet publish ..\BullDeck-sound-control\SoundControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.soundcontrol.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Claude Desktop Usage ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-claude-desktop-usage).
+if exist ..\BullDeck-claude-desktop-usage\ClaudeDesktopUsage.csproj (
+  echo Baue Plugin Claude Desktop Usage ...
+  dotnet publish ..\BullDeck-claude-desktop-usage\ClaudeDesktopUsage.csproj -c Release -o bin\plugins\com.github.bullworks-at.claudedesktopusage.sdPlugin
   if errorlevel 1 goto fehler
 )
 

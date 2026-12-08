@@ -9,6 +9,8 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 | `BullDeckHost.exe` | läuft im Hintergrund: steuert das Deck, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 | `BullDeck.exe` | die Oberfläche (eigenes App-Fenster); startet `BullDeckHost.exe` bei Bedarf selbst |
 | `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control)) |
+| `plugins\com.github.bullworks-at.soundcontrol.sdPlugin\` | Plugin „Sound Control“: Lautstärke, Lautstärke pro App, Mikrofon, Ausgabegerät (eigenes Repository: [bullworks-at/BullDeck-sound-control](https://github.com/bullworks-at/BullDeck-sound-control)) |
+| `plugins\com.github.bullworks-at.claudedesktopusage.sdPlugin\` | Plugin „Claude Desktop Usage“: Nutzung von Claude in Prozent und Zeit bis zur Rücksetzung (eigenes Repository: [bullworks-at/BullDeck-claude-desktop-usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage)) |
 | `plugins\com.github.bullworks-at.fusionicons.sdPlugin\` | Plugin „Fusion Icons“: Tasten mit Icons aus Autodesk Fusion (eigenes Repository: [bullworks-at/BullDeck-fusion-icons](https://github.com/bullworks-at/BullDeck-fusion-icons)) |
 
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
@@ -18,11 +20,11 @@ Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit 
 1. Ein .NET SDK ab Version 10 installieren, z. B. `winget install Microsoft.DotNet.SDK.10`. Zum reinen Ausführen genügt die .NET 10 Runtime (`winget install Microsoft.DotNet.Runtime.10`).
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`.
-   Liegen die Repositorys von Teams Control bzw. Fusion Icons daneben (z. B. `E:\bullworks-at\bulldeck`, `E:\bullworks-at\BullDeck-teams-control` und `E:\bullworks-at\BullDeck-fusion-icons`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
+   Liegen die Repositorys von Teams Control, Fusion Icons, Sound Control bzw. Claude Desktop Usage daneben (z. B. `E:\bullworks-at\bulldeck`, `E:\bullworks-at\BullDeck-teams-control`, `E:\bullworks-at\BullDeck-fusion-icons`, `E:\bullworks-at\BullDeck-sound-control` und `E:\bullworks-at\BullDeck-claude-desktop-usage`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
 
 ## Starten
 
-- **Oberfläche:** `bin\BullDeck.exe` (oder `start.bat`). Läuft BullDeck noch nicht, startet es unsichtbar im Hintergrund.
+- **Oberfläche:** `bin\BullDeck.exe` (oder `start.bat`; beendet vorher die fifine-Software, falls sie läuft – sonst überschreibt sie die Tastenbilder). Läuft BullDeck noch nicht, startet es unsichtbar im Hintergrund.
 - **Autostart:** Verknüpfung zu `bin\BullDeck.exe --background` in `shell:startup` ablegen. Das startet nur den Hintergrunddienst, ohne Fenster.
 - **Zur Fehlersuche:** `BullDeckHost.exe run` in einer Konsole zeigt alle Meldungen; `-v` zeigt zusätzlich die USB-Pakete.
 

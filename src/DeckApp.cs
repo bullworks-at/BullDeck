@@ -16,6 +16,8 @@ public sealed class KeyInstance
     public string? Flash;          // "ok" / "alert" kurz anzeigen
     public long FlashUntil;
     public bool Appeared;
+    /// <summary>Anzeigetext der Taste, wie er dem Plugin zuletzt gemeldet wurde (titleParametersDidChange).</summary>
+    public string? SentTitle;
 }
 
 /// <summary>
@@ -35,6 +37,9 @@ public sealed partial class DeckApp
     DateTime _mtime, _lastActivity = DateTime.Now;
     Actions _actions;
     bool _deckErrorLogged;
+    /// <summary>Startbild („BULL“ / „DECK“ / Logo) nur beim ersten Verbinden nach dem Programmstart.</summary>
+    bool _splashShown;
+    const int SplashMs = 3000;
 
     public Config Cfg { get; private set; }
     public Deck? Deck { get; private set; }
@@ -113,7 +118,7 @@ public sealed partial class DeckApp
             }
         foreach (var (ctx, w) in wanted)
         {
-            if (_instances.TryGetValue(ctx, out var inst)) { inst.Settings = (JsonObject)w.settings.DeepClone(); continue; }
+            if (_instances.TryGetValue(ctx, out var inst)) { inst.Settings = (JsonObject)w.settings.DeepClone(); SendTitle(inst); continue; }
             inst = new KeyInstance { Context = ctx, Page = Page, Pos = w.pos, Action = w.act, Settings = (JsonObject)w.settings.DeepClone() };
             _instances[ctx] = inst;
             Appear(inst);
@@ -125,6 +130,28 @@ public sealed partial class DeckApp
         if (!inst.Action.Plugin.Running || inst.Appeared) return;
         inst.Appeared = true;
         Plugins.Send(inst.Action.Plugin, Event("willAppear", inst));
+        inst.SentTitle = null;
+        SendTitle(inst);
+    }
+
+    /// <summary>
+    /// Anzeigetext der Taste ans Plugin melden (titleParametersDidChange, wie die Stream-Deck-App), sobald er gesetzt
+    /// ist oder sich ändert. Plugins, die ihren Text selbst zeichnen, können ihn so verwenden.
+    /// </summary>
+    void SendTitle(KeyInstance inst)
+    {
+        if (!inst.Appeared) return;
+        var title = (string?)KeySpec(inst.Pos)?["label"] ?? "";
+        if (title == (inst.SentTitle ?? "") && (inst.SentTitle != null || title.Length == 0)) return;
+        inst.SentTitle = title;
+        var payload = InstancePayload(inst);
+        payload["title"] = title;
+        payload["titleParameters"] = new JsonObject
+        {
+            ["fontFamily"] = "", ["fontSize"] = 12, ["fontStyle"] = "", ["fontUnderline"] = false,
+            ["showTitle"] = true, ["titleAlignment"] = "bottom", ["titleColor"] = "#ffffff",
+        };
+        Plugins.Send(inst.Action.Plugin, Event("titleParametersDidChange", inst, payload));
     }
 
     void OnPluginConnected(Plugin p)
@@ -295,6 +322,14 @@ public sealed partial class DeckApp
             if (UsableIcon((string?)raw["icon"]) is { } ic) r["icon"] = ic;
             return r;
         }
+        if (inst.Action.Plugin.Disabled)
+        {
+            // Plugin deaktiviert: Taste bleibt belegt, zeigt das Standardbild und „aus“
+            var defState = inst.Action.States.Count > 0 ? inst.Action.States[0] : null;
+            if ((UsableIcon((string?)raw["icon"]) ?? Materialize(ResolvePluginImage(inst.Action.Plugin, defState?.Image ?? inst.Action.Icon))) is { } di) r["icon"] = di;
+            r["label"] = (string?)raw["label"] is { Length: > 0 } dl ? dl + "\n(aus)" : "aus";
+            return r;
+        }
         if (inst.Flash != null && Environment.TickCount64 < inst.FlashUntil)
             return new JsonObject { ["bg"] = inst.Flash == "ok" ? "#2e7d32" : "#c62828", ["label"] = inst.Flash == "ok" ? "✔" : "!", ["font_size"] = 40 };
         var stDef = inst.Action.States.Count > inst.State ? inst.Action.States[inst.State] : null;
@@ -371,12 +406,8 @@ public sealed partial class DeckApp
             _shown[pos] = sig;
             _version[pos] = _version.GetValueOrDefault(pos) + 1;
             changed.Add(pos);
-            if (Deck != null && !Sleeping)
-                try { Deck.SetImage(ImageForPos(pos), Render.KeyJpeg(look, Cfg.Device, _baseDir), flush: false); }
-                catch (Exception e) { Log.Error("Gerät: " + e.Message); }
+            if (Deck != null && !Sleeping) QueueImage(pos, look);
         }
-        if (changed.Count > 0 && Deck != null && !Sleeping)
-            try { Deck.Flush(); } catch (Exception e) { Log.Error("Gerät: " + e.Message); }
         if (changed.Count > 0) NotifyGui(new JsonObject { ["event"] = "keys", ["page"] = Page, ["changed"] = new JsonArray(changed.Select(p => (JsonNode)p).ToArray()) });
     }
 
@@ -389,6 +420,93 @@ public sealed partial class DeckApp
         }
         Log.Info($"Seite '{Page}' angezeigt");
         NotifyGui(new JsonObject { ["event"] = "page", ["page"] = Page });
+    }
+
+    /// <summary>Bildspeicher des Geräts leeren und die aktuelle Seite neu zeichnen (Knopf in der GUI).</summary>
+    public bool ClearDeviceMemory()
+    {
+        lock (_sync)
+        {
+            if (Deck == null) return false;
+            try { Deck.ClearMemory(Enumerable.Range(1, Cfg.Device.Keys).Select(ImageForPos)); }
+            catch (Exception e) { Log.Error("Gerät: " + e.Message); return false; }
+            _shown.Clear();
+        }
+        Log.Info("Gerätespeicher geleert");
+        RenderPage();
+        return true;
+    }
+
+    int _releaseGen;
+
+    /// <summary>
+    /// Nach dem Loslassen einer Taste am Gerät alle Bilder kurz danach noch einmal schicken – nur ans Gerät.
+    /// So bleibt kein falsches Bild stehen, falls das Gerät beim Drücken/Loslassen ein anderes Bild anzeigt.
+    /// </summary>
+    void ResendAfterRelease()
+    {
+        int gen = Interlocked.Increment(ref _releaseGen);
+        Task.Delay(250).ContinueWith(_ =>
+        {
+            lock (_sync)
+            {
+                if (gen != _releaseGen || Deck == null || Sleeping) return;
+                for (int pos = 1; pos <= Cfg.Device.Keys; pos++) QueueImage(pos, Look(pos));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ Senden ans Gerät
+
+    // Bilder gehen nicht direkt ans Gerät, sondern in eine Warteschlange, die ein eigener Thread abarbeitet.
+    // So hält niemand die Sperre (_sync), während per USB übertragen wird – Tastendrücke werden sofort verarbeitet.
+    // Pro Taste zählt nur das neueste Bild: Ist schon ein neueres da, wird das ältere gar nicht erst gezeichnet.
+    readonly object _outLock = new();
+    readonly Dictionary<int, (int image, JsonObject? look)> _outPending = new();
+    readonly AutoResetEvent _outSignal = new(false);
+    Thread? _outThread;
+
+    /// <summary>Bild einer Taste zum Senden vormerken (aufrufen, während _sync gehalten wird).</summary>
+    void QueueImage(int pos, JsonObject? look)
+    {
+        var entry = (ImageForPos(pos), (JsonObject?)look?.DeepClone());   // Kopie: die Konfiguration kann sich inzwischen ändern
+        lock (_outLock)
+        {
+            _outPending[pos] = entry;
+            _outThread ??= new Thread(OutLoop) { IsBackground = true, Name = "deck-write" };
+            if (!_outThread.IsAlive) _outThread.Start();
+        }
+        _outSignal.Set();
+    }
+
+    void OutLoop()
+    {
+        while (true)
+        {
+            _outSignal.WaitOne();
+            while (true)
+            {
+                int pos; (int image, JsonObject? look) item;
+                lock (_outLock)
+                {
+                    if (_outPending.Count == 0) break;
+                    pos = _outPending.Keys.Min();
+                    item = _outPending[pos];
+                    _outPending.Remove(pos);
+                }
+                Deck? d; DeviceConfig dc;
+                lock (_sync) { d = Sleeping ? null : Deck; dc = Cfg.Device; }
+                if (d == null) { lock (_outLock) _outPending.Clear(); break; }
+                try
+                {
+                    d.SetImage(item.image, Render.KeyJpeg(item.look, dc, _baseDir), flush: false);
+                    // Erst übernehmen, wenn nichts mehr ansteht – so erscheint eine Seite in einem Zug
+                    bool more; lock (_outLock) more = _outPending.Count > 0;
+                    if (!more) d.Flush();
+                }
+                catch (Exception e) { Log.Error("Gerät: " + e.Message); }
+            }
+        }
     }
 
     public void ShowPage(string? name)
@@ -449,6 +567,7 @@ public sealed partial class DeckApp
         var pos = PosForKey(hw);
         Log.Info($"Taste hw={hw} pos={pos?.ToString() ?? "-"} zustand={state}");
         if (pos is int p) Press(p, down, up);
+        if (up) ResendAfterRelease();
     }
 
     /// <summary>Taste auslösen (vom Gerät oder aus der GUI).</summary>
@@ -493,6 +612,19 @@ public sealed partial class DeckApp
 
     // ------------------------------------------------------------------ Konfiguration
 
+    /// <summary>Aktiviert/deaktiviert Plugins gemäß „disabled_plugins“ in der Konfiguration.</summary>
+    void ApplyDisabledPlugins()
+    {
+        var disabled = Cfg.DisabledPlugins;
+        foreach (var p in Plugins.Plugins.ToList())
+        {
+            bool off = disabled.Contains(p.Uuid);
+            if (p.Disabled == off) continue;
+            if (off) lock (_sync) foreach (var i in _instances.Values.Where(i => i.Action.Plugin == p)) { i.Appeared = false; i.Images.Clear(); i.Titles.Clear(); }
+            Plugins.SetDisabled(p, off);
+        }
+    }
+
     void SaveConfig()
     {
         File.WriteAllText(_configPath, Cfg.ToJson());
@@ -521,6 +653,7 @@ public sealed partial class DeckApp
                 if (!n.HasPage(Page)) { Page = n.StartPage; _history.Clear(); }
             }
             Log.Info("Konfiguration neu geladen");
+            ApplyDisabledPlugins();
             RenderPage();
         }
         catch (Exception e) { Log.Error($"config.json fehlerhaft, behalte alte: {e.Message}"); }
@@ -585,6 +718,8 @@ public sealed partial class DeckApp
         Plugins.InspectorChanged = OnInspectorChanged;
         Plugins.PluginOfContext = PluginOfContext;
         Plugins.Discover(_appDir, Path.Combine(_appDir, "plugins"));
+        var disabled = Cfg.DisabledPlugins;
+        foreach (var p in Plugins.Plugins) p.Disabled = disabled.Contains(p.Uuid);
         Plugins.StartAll();
         RenderPage();
         Updates.StartPeriodic(() => NotifyGui(new JsonObject { ["event"] = "update" }));
@@ -597,6 +732,8 @@ public sealed partial class DeckApp
             var d = Deck.OpenFirst(Cfg.Device.Vid, Cfg.Device.Pid);
             d.KeyEvent += OnKey;
             d.Init(Brightness);
+            d.ClearMemory(Enumerable.Range(1, Cfg.Device.Keys).Select(p => Deck.Maps(Cfg.Device, d.Vid).images is { } m ? m[p - 1] : p));
+            if (!_splashShown) { _splashShown = true; ShowSplash(d); }
             lock (_sync) { Deck = d; _shown.Clear(); }
             RenderPage();
             d.Start(Cfg.Device.HeartbeatSeconds);
@@ -609,6 +746,29 @@ public sealed partial class DeckApp
             if (!_deckErrorLogged) { Log.Error($"Deck nicht verfügbar: {e.Message} – versuche es weiter"); _deckErrorLogged = true; }
             return false;
         }
+    }
+
+    /// <summary>
+    /// Startbild auf dem Deck: alle Tasten rot mit Verlauf, erste Reihe „BULL“, zweite „DECK“, rechts unten das Logo.
+    /// Nach 3 Sekunden erscheinen die echten Tasten. Tastendrücke werden erst danach angenommen.
+    /// </summary>
+    void ShowSplash(Deck d)
+    {
+        try
+        {
+            var dc = Cfg.Device;
+            var map = Deck.Maps(dc, d.Vid).images;
+            for (int pos = 1; pos <= dc.Keys; pos++)
+            {
+                int row = (pos - 1) / dc.Cols, col = (pos - 1) % dc.Cols;
+                string? word = row switch { 0 => "BULL", 1 => "DECK", _ => null };
+                string? letter = word != null && col < word.Length ? word[col].ToString() : null;
+                d.SetImage(map is { } m ? m[pos - 1] : pos, Render.SplashJpeg(letter, pos == dc.Keys, dc), flush: false);
+            }
+            d.Flush();
+            Thread.Sleep(SplashMs);
+        }
+        catch (Exception e) { Log.Warn("Startbild: " + e.Message); }
     }
 
     readonly CancellationTokenSource _shutdown = new();

@@ -82,8 +82,38 @@ public static class StarterPack
         await p.WaitForExitAsync();
         string text;
         lock (output) text = output.ToString();
+        // 9009 = „Befehl wurde nicht gefunden“: Programme wie outlook.exe stehen nicht im PATH, sind Windows aber
+        // über „App Paths“ bekannt (wie bei Win+R). Dann wie Win+R über die Shell starten.
+        if (p.ExitCode == 9009 && value.IndexOfAny(['&', '|', '<', '>']) < 0 && SplitProgram(value) is var (program, args) && program.Length > 0)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(program, args)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                })?.Dispose();
+                Log.Info($"Befehl „{program}“ über die Windows-Shell gestartet");
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception e) { Log.Warn($"Befehl „{value}“ nicht gefunden: {e.Message}"); }
+        }
+        else if (p.ExitCode != 0) Log.Warn($"Befehl „{value}“ endete mit Code {p.ExitCode}: {text.Trim()}");
         if (Text(settings, "file") is { Length: > 0 } file) await File.WriteAllTextAsync(file, text);
         if (settings["show"] is JsonValue sv && sv.TryGetValue<bool>(out var show) && show) showOutput(text.Trim());
+    }
+
+    /// <summary>„outlook.exe /select x“ → (outlook.exe, /select x); „"C:\Pfad mit Leer\a.exe" -x“ → (C:\Pfad mit Leer\a.exe, -x).</summary>
+    public static (string program, string args) SplitProgram(string command)
+    {
+        var c = command.Trim();
+        if (c.StartsWith('"'))
+        {
+            int end = c.IndexOf('"', 1);
+            return end > 0 ? (c[1..end], c[(end + 1)..].Trim()) : (c.Trim('"'), "");
+        }
+        int sp = c.IndexOf(' ');
+        return sp < 0 ? (c, "") : (c[..sp], c[(sp + 1)..].Trim());
     }
 
     // ------------------------------------------------------------------ Simulate Input

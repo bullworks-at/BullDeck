@@ -135,8 +135,9 @@
   .empty-pane strong { color: var(--ink); }
 
   /* Plugin-Leiste */
-  footer { display: flex; gap: 18px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
-  footer .pl { display: inline-flex; gap: 6px; align-items: center; }
+  /* Plugin-Liste: passt sie nicht in eine Zeile, geht es in der nächsten weiter (wie ein Zeilenumbruch) */
+  footer { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 6px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; }
+  footer .pl { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
   a.plink { color: inherit; text-decoration: underline; text-decoration-color: #9AA0A8; text-underline-offset: 2px; }
   a.plink:hover { color: var(--ink); text-decoration-color: currentColor; }
   a.plink:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; border-radius: 2px; }
@@ -183,6 +184,9 @@
   .msg { min-height: 20px; margin: -4px 0 10px; }
   .msg.ok { color: var(--ok); }
   .msg.bad { color: var(--danger); }
+  .webpages { margin: 0 0 16px; }
+  .webpages h3 { font: 600 14px/1.3 var(--font-display); margin: 0 0 6px; }
+  .webpages ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
   .plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
   .plist li { padding: 12px 14px; border-top: 1px solid var(--line); }
   .plist li:first-child { border-top: 0; }
@@ -232,6 +236,7 @@
   <section class="stage">
     <div>
       <div class="device"><div class="grid" id="grid" role="grid" aria-label="Tasten des Decks"></div></div>
+      <p class="hint"><button class="btn" id="clearDevice" type="button" title="Löscht alle im Gerät gespeicherten Tastenbilder und zeichnet die Seite neu">Gerätespeicher leeren</button></p>
       <p class="hint">Rechtsklick auf eine Taste: belegen. Ziehen: verschieben. Doppelklick: auslösen bzw. Untermenü öffnen.</p>
       <p class="offline-note" id="offline" hidden></p>
     </div>
@@ -272,6 +277,12 @@
       <p>Datei <b>.streamDeckPlugin</b> oder <b>.zip</b> wählen oder hierher ziehen. Eine neuere Version ersetzt die vorhandene; die Tasten bleiben belegt.</p>
     </div>
     <div class="msg" id="pluginMsg" role="status"></div>
+    <section class="webpages" aria-labelledby="webpagesTitle">
+      <h3 id="webpagesTitle">Plugin Webpages</h3>
+      <ul>
+        <li><a class="plink" href="https://marketplace.tacto.live/" data-webpage="openaction">OpenAction Marketplace</a></li>
+      </ul>
+    </section>
     <ul class="plist" id="plist"></ul>
   </div>
 </dialog>
@@ -369,6 +380,11 @@ function renderUpdate() {
 const REPO_URL = "https://github.com/bullworks-at/bulldeck";
 function openRepo(e) { e?.preventDefault(); api("/api/update/open-repo", {}).catch(() => window.open(S?.update?.repo || REPO_URL, "_blank", "noopener")); }
 $("#brandLink").addEventListener("click", openRepo);
+// Plugin-Webseiten im Standardbrowser öffnen (nicht im App-Fenster)
+document.querySelectorAll("a[data-webpage]").forEach(a => a.addEventListener("click", e => {
+  e.preventDefault();
+  api("/api/plugin/webpage", { id: a.dataset.webpage }).catch(() => window.open(a.href, "_blank", "noopener"));
+}));
 $("#updateBtn").addEventListener("click", () => {
   const u = S.update || {};
   if (!u.available) { openRepo(); return; }
@@ -406,7 +422,7 @@ function renderPlugins() {
   const manage = h("button", { class: "btn manage", onclick: openPluginDlg }, "Plugins verwalten …");
   if (!S.plugins.length) f.replaceChildren(h("span", {}, "Keine Plugins installiert."), manage);
   else f.replaceChildren(h("span", {}, "Plugins:"), ...S.plugins.map(p => h("span", { class: "pl", title: p.error || "" },
-    h("span", { class: "dot " + (p.running ? "on" : "off") }), pluginName(p), p.error ? h("span", { class: "err" }, `– ${p.error}`) : null)), manage);
+    h("span", { class: "dot " + (p.running ? "on" : "off") }), pluginName(p), p.disabled ? h("span", { class: "sub" }, " (aus)") : p.error ? h("span", { class: "err" }, `– ${p.error}`) : null)), manage);
   if ($("#pluginDlg").open) renderPluginList();
 }
 
@@ -431,10 +447,12 @@ function renderPluginList() {
   list.replaceChildren(...S.plugins.map(p => {
     const uses = p.keys === 1 ? "1 Taste" : `${p.keys} Tasten`;
     const meta = [`Version ${p.version}`, p.author, p.keys ? `auf ${uses}` : "nicht belegt"].filter(Boolean).join(", ");
-    const status = p.error ? h("div", { class: "err" }, p.error) : !p.running ? h("div", { class: "err" }, "läuft nicht") : null;
+    const status = p.disabled ? h("div", { class: "meta" }, "Deaktiviert – Tasten bleiben erhalten.")
+      : p.error ? h("div", { class: "err" }, p.error) : !p.running ? h("div", { class: "err" }, "läuft nicht") : null;
     const li = h("li", {}, h("div", { class: "prow" },
       h("img", { src: p.icon, alt: "", onerror: function () { this.replaceWith(h("span", { class: "ph" })); } }),
       h("div", { class: "pinfo" }, h("strong", {}, pluginName(p)), h("div", { class: "meta", title: p.folder }, meta), status),
+      h("button", { class: "btn", onclick: () => enablePlugin(p, !!p.disabled) }, p.disabled ? "Aktivieren" : "Deaktivieren"),
       h("button", { class: "btn danger", "aria-expanded": confirmUuid === p.uuid ? "true" : "false",
         onclick: () => { confirmUuid = confirmUuid === p.uuid ? null : p.uuid; renderPluginList(); } }, "Löschen …")));
     if (confirmUuid === p.uuid) {
@@ -448,6 +466,15 @@ function renderPluginList() {
     }
     return li;
   }));
+}
+
+async function enablePlugin(p, enabled) {
+  setPluginMsg(enabled ? `Starte „${p.name}“ …` : `Deaktiviere „${p.name}“ …`);
+  try {
+    S = await api("/api/plugin/enable", { uuid: p.uuid, enabled });
+    render();
+    setPluginMsg(enabled ? `„${p.name}“ ist aktiviert.` : `„${p.name}“ ist deaktiviert. Die Tasten bleiben belegt und zeigen „aus“.`, "ok");
+  } catch (e) { setPluginMsg(e.message, "bad"); }
 }
 
 async function deletePlugin(p, clearKeys) {
@@ -755,6 +782,10 @@ async function chooseIcon(pos, spec) {
 }
 
 async function clearKey(pos) {
+  const k = keyOf(pos);
+  const sub = k?.spec?.action?.type === "page" ? k.spec.action.page : null;
+  if (sub && !confirm(`Sind Sie sicher?\n\nDie Taste und das Untermenü „${sub}“ werden gelöscht – `
+      + `einschließlich aller weiteren Untermenüs darin. Das lässt sich nicht rückgängig machen.`)) return;
   S = await api("/api/key", { pos, spec: null });
   render();
 }
@@ -782,7 +813,10 @@ function mi(text, opts = {}) {
   if (opts.sub) {
     const sub = h("div", { class: "menu", role: "menu" }, ...opts.sub);
     b.append(sub);
-    const open = () => { b.parentElement.querySelectorAll(":scope > .mi.open").forEach(x => x !== b && x.classList.remove("open")); b.classList.add("open"); };
+    const open = () => {
+      b.parentElement.querySelectorAll(":scope > .mi.open").forEach(x => x !== b && x.classList.remove("open"));
+      if (!b.classList.contains("open")) { b.classList.add("open"); fitSubmenu(sub); }
+    };
     b.addEventListener("mouseenter", open);
     b.addEventListener("focus", open);
     b.addEventListener("click", e => { if (!sub.contains(e.target)) { e.stopPropagation(); open(); sub.querySelector(".mi")?.focus(); } });
@@ -792,6 +826,19 @@ function mi(text, opts = {}) {
     b.addEventListener("click", async e => { e.stopPropagation(); closeMenu(); await opts.run(); });
   }
   return b;
+}
+
+// Untermenü ins Fenster einpassen: nach oben schieben, wenn es unten nicht passt, bei Bedarf scrollen;
+// nach links aufklappen, wenn rechts kein Platz ist
+function fitSubmenu(sub) {
+  const gap = 8;
+  Object.assign(sub.style, { top: "", left: "", right: "", maxHeight: "", overflowY: "" });
+  if (sub.getBoundingClientRect().right > innerWidth - gap) { sub.style.left = "auto"; sub.style.right = "calc(100% - 4px)"; }
+  sub.style.maxHeight = (innerHeight - 2 * gap) + "px";
+  sub.style.overflowY = "auto";
+  const r = sub.getBoundingClientRect();
+  const shift = Math.max(0, r.bottom - (innerHeight - gap));
+  if (shift) sub.style.top = (-6 - Math.min(shift, r.top - gap)) + "px";
 }
 
 function openMenu(pos, x, y) {
@@ -814,7 +861,7 @@ function openMenu(pos, x, y) {
     mi("Zurück", { run: set({ label: "← Zurück", bg: "#333333", action: { type: "back" } }) }),
   ];
   const items = [mi("Standard", { sub: standard })];
-  const plugins = S.plugins.filter(p => p.actions.length);
+  const plugins = S.plugins.filter(p => p.actions.length && !p.disabled);
   if (plugins.length) items.push(h("div", { class: "sep" }));
   for (const p of plugins)
     items.push(mi(p.name, {
@@ -827,12 +874,13 @@ function openMenu(pos, x, y) {
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
   menu.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
-  // Untermenüs nach links aufklappen, wenn rechts kein Platz ist
-  menu.querySelectorAll(".mi > .menu").forEach(m => { if (x + r.width * 2 + 20 > innerWidth) { m.style.left = "auto"; m.style.right = "calc(100% - 4px)"; } });
   menu.querySelector(".mi")?.focus();
 }
 
 // ------------------------------------------------------------ Kopfzeile
+$("#clearDevice").addEventListener("click", async () => {
+  try { await api("/api/device/clear", {}); } catch (e) { alert(e.message); }
+});
 $("#back").addEventListener("click", async () => { S = await api("/api/open", { back: true }); selected = null; render(); });
 $("#page").addEventListener("change", async e => { S = await api("/api/open", { page: e.target.value }); selected = null; render(); });
 
