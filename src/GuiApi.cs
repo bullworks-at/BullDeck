@@ -24,6 +24,12 @@ public sealed partial class DeckApp
         ["multi"] = "Mehrere Aktionen", ["delay"] = "Pause",
     };
 
+    /// <summary>Webseiten mit Plugins (Plugin-Dialog → „Plugin Webpages“). Nur diese Adressen werden geöffnet.</summary>
+    static readonly Dictionary<string, string> PluginWebpages = new()
+    {
+        ["openaction"] = "https://marketplace.tacto.live/",
+    };
+
     void NotifyGui(JsonObject msg)
     {
         List<WsConnection> list;
@@ -127,12 +133,26 @@ public sealed partial class DeckApp
                 if ((int?)body["pos"] is int pp) Press(pp);
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(body);
+            case "/api/device/clear":
+                return ClearDeviceMemory() ? HttpResponse.Json("{}") : HttpResponse.Text("Kein Deck verbunden.", 409);
             case "/api/inputsim/check":
                 // Syntax von „Eingabe simulieren“ prüfen, ohne etwas auszuführen
                 try { StarterPack.Parse((string?)body["text"] ?? ""); return HttpResponse.Json("{\"error\":null}"); }
                 catch (Exception e) when (e is FormatException or OverflowException)
                 { return HttpResponse.Json(new JsonObject { ["error"] = e.Message }.ToJsonString()); }
             case "/api/plugin/delete": return DeletePlugin(body);
+            case "/api/plugin/enable":
+            {
+                // {uuid, enabled}: Plugin aktivieren/deaktivieren – Tasten und Einstellungen bleiben erhalten
+                var uuid = (string?)body["uuid"] ?? "";
+                var pl = Plugins.Plugins.FirstOrDefault(x => string.Equals(x.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
+                if (pl == null) return HttpResponse.Text("Plugin nicht gefunden.", 404);
+                bool enable = body["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e;
+                lock (_sync) { Cfg.SetPluginDisabled(pl.Uuid, !enable); SaveConfig(); }
+                ApplyDisabledPlugins();
+                RenderPage();
+                lock (_sync) return HttpResponse.Json(State().ToJsonString());
+            }
             case "/api/update/open-repo":
                 PluginHost.OpenUrl(Updater.RepoUrl);
                 return HttpResponse.Json("{}");
@@ -157,6 +177,13 @@ public sealed partial class DeckApp
                 var pl = Plugins.Plugins.FirstOrDefault(x => x.Uuid == (string?)body["uuid"]);
                 if (pl?.Url == null) return HttpResponse.Text("Keine Webseite hinterlegt.", 404);
                 PluginHost.OpenUrl(pl.Url);
+                return HttpResponse.Json("{}");
+            }
+            case "/api/plugin/webpage":
+            {
+                // nur Seiten aus der festen Liste öffnen, keine beliebigen URLs
+                if (!PluginWebpages.TryGetValue((string?)body["id"] ?? "", out var url)) return HttpResponse.Text("Unbekannte Seite.", 404);
+                PluginHost.OpenUrl(url);
                 return HttpResponse.Json("{}");
             }
         }
@@ -210,6 +237,7 @@ public sealed partial class DeckApp
             plugins.Add(new JsonObject
             {
                 ["uuid"] = pl.Uuid, ["name"] = pl.Name, ["category"] = pl.Category, ["running"] = pl.Running, ["error"] = pl.Error,
+                ["disabled"] = pl.Disabled,
                 ["version"] = pl.Version, ["author"] = pl.Author, ["url"] = pl.Url,
                 ["folder"] = Path.GetRelativePath(_appDir, pl.Dir).Replace('\\', '/'),
                 ["keys"] = pl.Actions.Sum(a => usage.GetValueOrDefault(a.Uuid)),
@@ -336,8 +364,22 @@ public sealed partial class DeckApp
                 }
                 if (spec.Count == 0) spec = null;
             }
+            // Wird eine Taste mit Untermenü geleert, verschwinden auch ihre Untermenüs.
+            var removed = spec == null ? Cfg.SubPagesOf(KeySpec(pos), Page) : [];
             Cfg.SetKey(Page, pos, spec);
             _commandOutput.Remove((Page, pos));
+            foreach (var name in removed)
+            {
+                Cfg.RemovePage(name);
+                foreach (var k in _commandOutput.Keys.Where(k => k.Item1 == name).ToList()) _commandOutput.Remove(k);
+            }
+            if (removed.Count > 0)
+            {
+                var keep = _history.Reverse().Where(p => !removed.Contains(p) && Cfg.HasPage(p)).ToList();
+                _history.Clear();
+                foreach (var p in keep) _history.Push(p);
+                Log.Info($"Untermenüs gelöscht: {string.Join(", ", removed)}");
+            }
             SaveConfig();
             SyncInstances();
             RenderKeys([pos], force: true);

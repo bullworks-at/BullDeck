@@ -1,0 +1,10 @@
+# Textdateien im Repo mit LF speichern, unter Windows mit CRLF auschecken
+* text=auto eol=crlf
+
+# Binärdateien nie verändern
+*.png binary
+*.ico binary
+*.jpg binary
+*.gif binary
+*.zip binary
+*.streamDeckPlugin binary

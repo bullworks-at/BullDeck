@@ -12,6 +12,7 @@ public static class Render
     [StructLayout(LayoutKind.Sequential)]
     struct StartupInput { public uint Version; public IntPtr Cb; public int NoThread, NoCodecs; }
     [StructLayout(LayoutKind.Sequential)]
+    struct PointF { public float X, Y; public PointF(float x, float y) { X = x; Y = y; } }
     struct RectF { public float X, Y, W, H; public RectF(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; } }
 
     [DllImport(G)] static extern int GdiplusStartup(out IntPtr token, ref StartupInput i, IntPtr o);
@@ -37,6 +38,13 @@ public static class Render
     [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipMeasureString(IntPtr g, string s, int len, IntPtr font, ref RectF layout, IntPtr fmt, out RectF box, out int chars, out int lines);
     [DllImport(G)] static extern int GdipImageRotateFlip(IntPtr img, int type);
     [DllImport(G, CharSet = CharSet.Unicode)] static extern int GdipSaveImageToFile(IntPtr img, string file, ref Guid clsid, IntPtr prms);
+    [DllImport(G)] static extern int GdipCreateLineBrush(ref PointF p1, ref PointF p2, uint c1, uint c2, int wrap, out IntPtr brush);
+    [DllImport(G)] static extern int GdipCreatePen1(uint argb, float width, int unit, out IntPtr pen);
+    [DllImport(G)] static extern int GdipSetPenStartCap(IntPtr pen, int cap);
+    [DllImport(G)] static extern int GdipSetPenEndCap(IntPtr pen, int cap);
+    [DllImport(G)] static extern int GdipDrawArc(IntPtr g, IntPtr pen, float x, float y, float w, float h, float start, float sweep);
+    [DllImport(G)] static extern int GdipDrawEllipse(IntPtr g, IntPtr pen, float x, float y, float w, float h);
+    [DllImport(G)] static extern int GdipDeletePen(IntPtr pen);
     [DllImport(G)] static extern int GdipDeleteGraphics(IntPtr g);
     [DllImport(G)] static extern int GdipDisposeImage(IntPtr img);
     [DllImport(G)] static extern int GdipDeleteBrush(IntPtr b);
@@ -215,6 +223,43 @@ public static class Render
             }
             finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
         }
+    }
+
+    /// <summary>
+    /// Startbild einer Taste: rot mit Verlauf (links oben heller), optional ein Buchstabe oder das BullDeck-Logo (♉).
+    /// </summary>
+    public static byte[] SplashJpeg(string? letter, bool logo, DeviceConfig d)
+    {
+        lock (Lock)
+        {
+            int s = d.ImageSize;
+            var bmp = NewCanvas(s, 0xFFC8102E, out var g);
+            try
+            {
+                var p1 = new PointF(0, 0); var p2 = new PointF(s, s);
+                GdipCreateLineBrush(ref p1, ref p2, 0xFFE8475F, 0xFFB00D27, 0, out var grad);
+                GdipFillRectangleI(g, grad, 0, 0, s, s);
+                GdipDeleteBrush(grad);
+                if (logo) DrawLogo(g, s);
+                else if (!string.IsNullOrEmpty(letter)) DrawText(g, letter, s * 0.58f, 0xFFFFFFFF, new RectF(0, 0, s, s * 1.04f), 1);
+                return Encode(bmp, d);
+            }
+            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
+        }
+    }
+
+    /// <summary>Das Logo aus bulldeck.ico (Stier-Zeichen ♉ als Linien), mittig auf einer Taste der Größe s.</summary>
+    static void DrawLogo(IntPtr g, int s)
+    {
+        // Maße im 256er-Raster des Programmsymbols; das Zeichen nimmt dort 127 px Höhe ein
+        float k = s * 0.64f / 127f;
+        float ox = s / 2f - 128 * k, oy = s / 2f - 120.5f * k;
+        GdipCreatePen1(0xFFFFFFFF, 16 * k, 2 /* Pixel */, out var pen);
+        GdipSetPenStartCap(pen, 2); GdipSetPenEndCap(pen, 2);   // runde Enden
+        const float hr = 54.7f, hy = 45.3f, rr = 31f, ry = 145f;
+        GdipDrawArc(g, pen, ox + (128 - hr) * k, oy + (hy - hr) * k, 2 * hr * k, 2 * hr * k, 21, 138);
+        GdipDrawEllipse(g, pen, ox + (128 - rr) * k, oy + (ry - rr) * k, 2 * rr * k, 2 * rr * k);
+        GdipDeletePen(pen);
     }
 
     static byte[] Encode(IntPtr bmp, DeviceConfig d)

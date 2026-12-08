@@ -41,6 +41,8 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 ## Plugins by the same author
 
 - [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
+- [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – master volume, per-app volume, microphone mute and output device switching, with live state on the keys.
+- [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude usage (session and week) in percent with the time until the next reset, via the Claude Code login.
 - [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – keys with icons from your installed Autodesk Fusion, kept across Fusion updates.
 
 ## License and notices
