@@ -162,6 +162,6 @@ Tastenmeldung: `ACK 00 00 'O' 'K' 00 00 <taste> <zustand>`.
 
 ## Lizenz und Hinweise
 
-BullDeck steht unter der MIT-Lizenz (`LICENSE`), © 2026 bullworks-at.
+BullDeck steht unter der PolyForm Strict License 1.0.0 (`LICENSE`), © 2026 bullworks-at: Nutzung für nicht-kommerzielle Zwecke erlaubt; Verändern und Weitergeben nicht.
 
 BullDeck ist ein unabhängiges Projekt und steht in keiner Verbindung zu fifine oder MiraBox. „fifine“, „Stream Deck“ und andere Namen sind Marken ihrer jeweiligen Inhaber und werden nur genannt, um die unterstützte Hardware und das Plugin-Format zu beschreiben. Das Geräteprotokoll wurde ausschließlich zur Interoperabilität ermittelt; BullDeck enthält keinen Code und keine Dateien der Hersteller-Software.

@@ -53,6 +53,6 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 
 ## License and notices
 
-BullDeck is released under the [MIT License](LICENSE), © 2026 bullworks-at.
+BullDeck is released under the [PolyForm Strict License 1.0.0](LICENSE), © 2026 bullworks-at: noncommercial use is permitted; modifying and redistributing are not.
 
 BullDeck is an independent project and is not affiliated with, endorsed or sponsored by fifine, MiraBox or Elgato. "fifine", "Stream Deck" and other names are trademarks of their respective owners and are used only to describe the supported hardware and plugin format. The device protocol was determined solely for interoperability; BullDeck contains no code or files from the vendor software.
