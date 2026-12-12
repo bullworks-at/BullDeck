@@ -11,16 +11,28 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 | `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control)) |
 | `plugins\com.github.bullworks-at.soundcontrol.sdPlugin\` | Plugin „Sound Control“: Lautstärke, Lautstärke pro App, Mikrofon, Ausgabegerät (eigenes Repository: [bullworks-at/BullDeck-sound-control](https://github.com/bullworks-at/BullDeck-sound-control)) |
 | `plugins\com.github.bullworks-at.claudedesktopusage.sdPlugin\` | Plugin „Claude Desktop Usage“: Nutzung von Claude in Prozent und Zeit bis zur Rücksetzung (eigenes Repository: [bullworks-at/BullDeck-claude-desktop-usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage)) |
+| `plugins\com.github.bullworks-at.dictation.sdPlugin\` | Plugin „Dictation“: Taste gedrückt halten und sprechen, das Windows-Diktieren schreibt dort, wo der Cursor steht (eigenes Repository: [bullworks-at/BullDeck-dictation](https://github.com/bullworks-at/BullDeck-dictation)) |
 | `plugins\com.github.bullworks-at.fusionicons.sdPlugin\` | Plugin „Fusion Icons“: Tasten mit Icons aus Autodesk Fusion (eigenes Repository: [bullworks-at/BullDeck-fusion-icons](https://github.com/bullworks-at/BullDeck-fusion-icons)) |
 
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
+
+## Installieren (ohne selbst zu bauen)
+
+`BullDeck-installieren.bat` in einen beliebigen Ordner legen und doppelklicken. Die Datei liegt hier im Repository und hängt an jedem Release.
+
+1. Neben der Datei entsteht der Ordner `BullDeck`. Die neueste Version wird von GitHub geladen und hineinkopiert.
+2. Auf Wunsch lädt sie **alle BullDeck-Plugins**, die auf GitHub ein Release haben (alle Repositorys `BullDeck-…` von bullworks-at), nach `BullDeck\plugins\`. Neue Plugins kommen so automatisch mit.
+3. Fehlt die .NET-10-Laufzeit, bietet sie die Installation mit `winget` an. Ohne winget öffnet sie die Download-Seite.
+4. Auf Wunsch legt sie eine Verknüpfung auf dem Desktop an. Dann beendet sie die fifine-Software, falls sie läuft, und startet BullDeck.
+
+Ein erneuter Start aktualisiert BullDeck und die Plugins; `config.json`, Icons und Plugin-Einstellungen bleiben erhalten. GitHub erlaubt ohne Anmeldung 60 Abfragen pro Stunde – eine Installation braucht etwa 10.
 
 ## Bauen
 
 1. Ein .NET SDK ab Version 10 installieren, z. B. `winget install Microsoft.DotNet.SDK.10`. Zum reinen Ausführen genügt die .NET 10 Runtime (`winget install Microsoft.DotNet.Runtime.10`).
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`.
-   Liegen die Repositorys von Teams Control, Fusion Icons, Sound Control bzw. Claude Desktop Usage daneben (z. B. `E:\bullworks-at\bulldeck`, `E:\bullworks-at\BullDeck-teams-control`, `E:\bullworks-at\BullDeck-fusion-icons`, `E:\bullworks-at\BullDeck-sound-control` und `E:\bullworks-at\BullDeck-claude-desktop-usage`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
+   Liegen die Repositorys von Teams Control, Fusion Icons, Sound Control, Claude Desktop Usage bzw. Dictation daneben (z. B. `E:\bullworks-at\BullDeck-Projekte\BullDeck`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-teams-control`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-fusion-icons`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-sound-control`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-claude-desktop-usage` und `E:\bullworks-at\BullDeck-Projekte\BullDeck-dictation`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
 
 ## Starten
 
@@ -42,6 +54,7 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
 - **Untermenü:** fragt nach einem Namen, legt die Seite an und setzt oben links eine Zurück-Taste. Doppelklick auf die Taste öffnet es.
 - **Ziehen** verschiebt Tasten, **Doppelklick** löst sie aus.
 - Oben wählst du die Seite, mit „Zurück“ geht es eine Ebene hoch. Deck und Oberfläche zeigen immer dieselbe Seite.
+- **Mehrere Decks:** Ganz links oben wählst du das Deck, das du bearbeitest. Jedes Deck hat eigene Seiten und Untermenüs. Über „+ Neues Deck …“ legst du ein **virtuelles Deck** (Fenster am Bildschirm) oder ein **Tablet-Deck** (Android-App) an, mit beliebig vielen Zeilen und Spalten und eigener Tastengröße (Standard 64 px). „Deck …“ ändert Name, Raster und Tastengröße oder löscht das Deck. Die Oberfläche prüft dabei, ob das Raster auf den Bildschirm passt, auf dem sie gerade ist (beim Tablet vorläufig 1280 × 800). Werden Spalten oder Zeilen weniger, bleiben die Tasten außerhalb gespeichert und erscheinen wieder, wenn das Raster wächst. Das fifine-Deck bleibt fest bei 3 × 5. Das Fenster für virtuelle Decks und die Tablet-App folgen mit späteren Updates.
 
 Alles wird sofort in `bin\config.json` gespeichert. Änderungen von Hand in der Datei übernimmt BullDeck ebenfalls sofort.
 
@@ -85,27 +98,30 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
 {
   "device": { "rows": 3, "cols": 5, "image_size": 100, "rotate": 180, "brightness": 80, "sleep_after_min": 0 },
   "gui_port": 28196,
-  "start_page": "main",
-  "pages": {
-    "main": { "keys": {
-      "1": { "label": "Teams", "bg": "#4b53bc", "action": { "type": "page", "page": "teams" } },
-      "2": { "label": "Claude", "icon": "icons/user/claude.png", "plugin": { "uuid": "com.amansprojects.starterpack.openurl", "settings": { "down": "https://claude.ai", "up": "", "anticlockwise": "", "clockwise": "" } } },
-      "3": { "plugin": { "uuid": "com.github.bullworks-at.teamscontrol.mute", "settings": {} } }
-    } }
-  }
+  "decks": [ {
+    "id": "fifine", "type": "fifine", "name": "fifine D6",
+    "start_page": "main",
+    "pages": {
+      "main": { "keys": {
+        "1,1": { "label": "Teams", "bg": "#4b53bc", "action": { "type": "page", "page": "teams" } },
+        "1,2": { "label": "Claude", "icon": "icons/user/claude.png", "plugin": { "uuid": "com.amansprojects.starterpack.openurl", "settings": { "down": "https://claude.ai", "up": "", "anticlockwise": "", "clockwise": "" } } },
+        "1,3": { "plugin": { "uuid": "com.github.bullworks-at.teamscontrol.mute", "settings": {} } }
+      } }
+    }
+  } ]
 }
 ```
 
-Taste 1 ist oben links, gezählt wird zeilenweise. Eine Taste hat entweder `action` (eingebaut) oder `plugin`. Das Aussehen steuern `label`, `icon`, `bg`, `fg` und `font_size`; bei Plugin-Tasten haben eigene Werte Vorrang vor denen des Plugins.
+Jedes Deck steht unter `decks` mit eigenen Seiten und eigener Startseite. Das fifine-Deck hat immer die Kennung `fifine`; seine Zeilen und Spalten kommen aus `device`. Eine Taste heißt `"zeile,spalte"`, `"1,1"` ist oben links. Eine ältere `config.json` (Seiten direkt unter `pages`, Tasten `"1"` bis `"15"`) stellt BullDeck beim Start automatisch um und legt vorher daneben eine Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json` ab. Eine Taste hat entweder `action` (eingebaut) oder `plugin`. Das Aussehen steuern `label`, `icon`, `bg`, `fg` und `font_size`; bei Plugin-Tasten haben eigene Werte Vorrang vor denen des Plugins.
 
 **Wie in OpenDeck:** „Programm/Befehl starten“, „Webseite öffnen“ und „Eingabe simulieren“ werden genau wie in OpenDeck gespeichert (UUID und Einstellungen des „OpenDeck Starter Pack“). BullDeck führt sie selbst aus, ein Plugin ist nicht nötig:
 
 ```json
-"4": { "label": "Editor", "plugin": { "uuid": "com.amansprojects.starterpack.runcommand",
+"1,4": { "label": "Editor", "plugin": { "uuid": "com.amansprojects.starterpack.runcommand",
        "settings": { "down": "notepad", "up": "", "rotate": "", "file": "", "show": false } } },
-"5": { "plugin": { "uuid": "com.amansprojects.starterpack.openurl",
+"1,5": { "plugin": { "uuid": "com.amansprojects.starterpack.openurl",
        "settings": { "down": "https://claude.ai", "up": "", "anticlockwise": "", "clockwise": "" } } },
-"6": { "label": "Kopieren", "plugin": { "uuid": "com.amansprojects.starterpack.inputsimulation",
+"2,1": { "label": "Kopieren", "plugin": { "uuid": "com.amansprojects.starterpack.inputsimulation",
        "settings": { "down": "[k(ctrl,p), k(uni('c')), k(ctrl,r)]", "up": "", "anticlockwise": "", "clockwise": "" } } }
 ```
 

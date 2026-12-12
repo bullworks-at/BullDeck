@@ -61,9 +61,24 @@ public static class StarterPack
 
     // ------------------------------------------------------------------ Run Command
 
+    /// <summary>
+    /// Hat cmd den Befehl nicht gefunden? Meist Code 9009; bei umgeleiteter Ausgabe meldet cmd aber auch Code 1
+    /// mit „… ist entweder falsch geschrieben oder konnte nicht gefunden werden“ bzw. „… is not recognized …“.
+    /// </summary>
+    internal static bool CommandNotFound(int exitCode, string output) =>
+        exitCode == 9009 || (exitCode != 0 &&
+            (output.Contains("konnte nicht gefunden werden", StringComparison.OrdinalIgnoreCase) ||
+             output.Contains("is not recognized as an internal or external command", StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Wie OpenDeck: „cmd /C …“ im Benutzerordner, Ausgabe optional in eine Datei und/oder auf die Taste.</summary>
     static async Task Command(string value, JsonObject settings, Action<string> showOutput)
     {
+        // Läuft das Programm schon (reiner Programmaufruf wie „outlook.exe“), nur nach vorne holen statt neu öffnen
+        if (ProgramName(value) is { } running && WindowFocus.Activate([running]))
+        {
+            Log.Info($"„{running}“ läuft bereits – nach vorne geholt");
+            return;
+        }
         var psi = new ProcessStartInfo("cmd.exe")
         {
             Arguments = "/C " + value,
@@ -82,9 +97,9 @@ public static class StarterPack
         await p.WaitForExitAsync();
         string text;
         lock (output) text = output.ToString();
-        // 9009 = „Befehl wurde nicht gefunden“: Programme wie outlook.exe stehen nicht im PATH, sind Windows aber
+        // „Befehl nicht gefunden“: Programme wie outlook.exe stehen nicht im PATH, sind Windows aber
         // über „App Paths“ bekannt (wie bei Win+R). Dann wie Win+R über die Shell starten.
-        if (p.ExitCode == 9009 && value.IndexOfAny(['&', '|', '<', '>']) < 0 && SplitProgram(value) is var (program, args) && program.Length > 0)
+        if (CommandNotFound(p.ExitCode, text) && value.IndexOfAny(['&', '|', '<', '>']) < 0 && SplitProgram(value) is var (program, args) && program.Length > 0)
         {
             try
             {
@@ -104,6 +119,21 @@ public static class StarterPack
     }
 
     /// <summary>„outlook.exe /select x“ → (outlook.exe, /select x); „"C:\Pfad mit Leer\a.exe" -x“ → (C:\Pfad mit Leer\a.exe, -x).</summary>
+    /// <summary>
+    /// Prozessname, wenn der Befehl nur ein Programm startet (ohne Argumente und ohne cmd-Zeichen),
+    /// z. B. „outlook.exe“ → „outlook“, „"C:\Programme\x\y.exe"“ → „y“. Sonst null.
+    /// </summary>
+    public static string? ProgramName(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command) || command.IndexOfAny(['&', '|', '<', '>']) >= 0) return null;
+        var (program, args) = SplitProgram(command);
+        if (args.Length > 0 || program.Length == 0) return null;
+        var ext = Path.GetExtension(program);
+        if (ext.Length > 0 && !ext.Equals(".exe", StringComparison.OrdinalIgnoreCase)) return null;   // z. B. .bat, .lnk, .docx
+        var name = Path.GetFileNameWithoutExtension(program);
+        return name.Length > 0 ? name : null;
+    }
+
     public static (string program, string args) SplitProgram(string command)
     {
         var c = command.Trim();

@@ -78,7 +78,7 @@ public sealed partial class DeckApp
                 {
                     if (!Regex.IsMatch(id, "^[0-9A-F]{24}$")) continue;
                     File.WriteAllBytes(Path.Combine(_cacheDir, "svg-" + id + ".png"), Convert.FromBase64String(png));
-                    lock (_sync) { _pendingSvg.Remove(id); RenderKeys(Enumerable.Range(1, Cfg.Device.Keys)); }
+                    lock (_sync) { _pendingSvg.Remove(id); RenderAllKeys(); }
                 }
             }
             catch (Exception e) { Log.Debug("GUI-Nachricht: " + e.Message); }
@@ -101,8 +101,8 @@ public sealed partial class DeckApp
         if (p.StartsWith("/gui/")) return WebServer.ServeFile(Path.Combine(_appDir, "gui"), p[5..]);
         if (p == "/api/update") return HttpResponse.Json(Updates.ToJson().ToJsonString());
         if (p == "/api/ping") return HttpResponse.Json(new JsonObject { ["app"] = "BullDeck", ["version"] = Updater.CurrentVersion, ["port"] = Server?.Port }.ToJsonString());
-        if (p == "/api/state") { lock (_sync) return HttpResponse.Json(State().ToJsonString()); }
-        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) { lock (_sync) return Preview(kp); }
+        if (p == "/api/state") { lock (_sync) return HttpResponse.Json(State(GuiView(r.Q("deck"))).ToJsonString()); }
+        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) { lock (_sync) return Preview(GuiView(r.Q("deck")), kp); }
         if (p == "/img/action") return ActionIcon(r.Q("uuid"));
         if (p == "/img/plugin") return PluginIcon(r.Q("uuid"));
         if (p.StartsWith("/plugins/"))
@@ -113,7 +113,7 @@ public sealed partial class DeckApp
             return pl == null ? HttpResponse.NotFound : WebServer.ServeFile(pl.Dir, rest[(slash + 1)..]);
         }
         if (p.StartsWith("/plugin-runner/")) return PluginRunner(p[15..]);
-        if (p == "/api/pi") { lock (_sync) return Inspector(int.TryParse(r.Q("pos"), out var ip) ? ip : 0); }
+        if (p == "/api/pi") { lock (_sync) return Inspector(GuiView(r.Q("deck")), int.TryParse(r.Q("pos"), out var ip) ? ip : 0); }
         if (r.Method != "POST") return HttpResponse.NotFound;
         if (!WebServer.SameOrigin(r, Server!.Port)) return HttpResponse.Text("Fremde Webseite – abgelehnt", 403);
         if (p == "/api/plugin/import") return ImportPlugin(r);
@@ -121,18 +121,23 @@ public sealed partial class DeckApp
         JsonObject body;
         try { body = JsonNode.Parse(r.Body.Length == 0 ? "{}" : r.BodyText) as JsonObject ?? new JsonObject(); }
         catch (System.Text.Json.JsonException) { body = new JsonObject(); }
+        DeckView gv;
+        lock (_sync) gv = GuiView((string?)body["deck"]);
         switch (p)
         {
-            case "/api/key": return SetKeyFromGui(body);
-            case "/api/submenu": return CreateSubmenu(body);
+            case "/api/key": return SetKeyFromGui(gv, body);
+            case "/api/submenu": return CreateSubmenu(gv, body);
             case "/api/open":
-                if (body["back"] != null) Back();
-                else ShowPage((string?)body["page"]);
-                lock (_sync) return HttpResponse.Json(State().ToJsonString());
+                if (body["back"] != null) Back(gv);
+                else ShowPage(gv, (string?)body["page"]);
+                lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
             case "/api/press":
-                if ((int?)body["pos"] is int pp) Press(pp);
+                if ((int?)body["pos"] is int pp) Press(gv, pp);
                 return HttpResponse.Json("{}");
-            case "/api/move": return MoveKey(body);
+            case "/api/move": return MoveKey(gv, body);
+            case "/api/deck/create": return CreateDeck(body);
+            case "/api/deck/update": return UpdateDeck(gv, body);
+            case "/api/deck/delete": return DeleteDeck(gv);
             case "/api/device/clear":
                 return ClearDeviceMemory() ? HttpResponse.Json("{}") : HttpResponse.Text("Kein Deck verbunden.", 409);
             case "/api/inputsim/check":
@@ -140,7 +145,7 @@ public sealed partial class DeckApp
                 try { StarterPack.Parse((string?)body["text"] ?? ""); return HttpResponse.Json("{\"error\":null}"); }
                 catch (Exception e) when (e is FormatException or OverflowException)
                 { return HttpResponse.Json(new JsonObject { ["error"] = e.Message }.ToJsonString()); }
-            case "/api/plugin/delete": return DeletePlugin(body);
+            case "/api/plugin/delete": return DeletePlugin(gv, body);
             case "/api/plugin/enable":
             {
                 // {uuid, enabled}: Plugin aktivieren/deaktivieren – Tasten und Einstellungen bleiben erhalten
@@ -150,8 +155,8 @@ public sealed partial class DeckApp
                 bool enable = body["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e;
                 lock (_sync) { Cfg.SetPluginDisabled(pl.Uuid, !enable); SaveConfig(); }
                 ApplyDisabledPlugins();
-                RenderPage();
-                lock (_sync) return HttpResponse.Json(State().ToJsonString());
+                RenderAll();
+                lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
             }
             case "/api/update/open-repo":
                 PluginHost.OpenUrl(Updater.RepoUrl);
@@ -192,12 +197,24 @@ public sealed partial class DeckApp
         return HttpResponse.NotFound;
     }
 
-    JsonObject State()
+    /// <summary>Deck, das die GUI gerade bearbeitet (unbekannt/leer = fifine-Deck).</summary>
+    DeckView GuiView(string? id) => View(id) ?? Main;
+
+    /// <summary>Ist das Deck gerade „verbunden“ (fifine: Gerät angesteckt; andere Decks: folgt in Phase 3/4).</summary>
+    bool Connected(DeckDef d) => d.IsFifine && Deck != null;
+
+    static JsonObject DeckJson(DeckDef d) => new()
     {
+        ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
+    };
+
+    JsonObject State(DeckView v)
+    {
+        var def = Def(v);
         var keys = new JsonArray();
-        for (int pos = 1; pos <= Cfg.Device.Keys; pos++)
+        for (int pos = 1; pos <= def.Keys; pos++)
         {
-            var spec = KeySpec(pos);
+            var spec = KeySpec(v, pos);
             string kind = "empty", type = "";
             bool hasPi = false, missing = false;
             string? context = null;
@@ -214,7 +231,7 @@ public sealed partial class DeckApp
                 {
                     type = $"{act.Plugin.Name}: {act.Name}";
                     hasPi = act.PropertyInspectorPath != null;
-                    context = InstanceAt(pos)?.Context;
+                    context = InstanceAt(v, pos)?.Context;
                 }
                 else { type = $"Plugin fehlt ({au})"; missing = true; }
             }
@@ -227,7 +244,7 @@ public sealed partial class DeckApp
             else if (spec != null && spec.Count > 0) kind = "label";
             keys.Add(new JsonObject
             {
-                ["pos"] = pos, ["version"] = _version.GetValueOrDefault(pos), ["kind"] = kind, ["type"] = type,
+                ["pos"] = pos, ["version"] = v.Version.GetValueOrDefault(pos), ["kind"] = kind, ["type"] = type,
                 ["spec"] = spec?.DeepClone(), ["hasPi"] = hasPi, ["missing"] = missing, ["context"] = context,
             });
         }
@@ -250,21 +267,28 @@ public sealed partial class DeckApp
             });
         return new JsonObject
         {
-            ["deck"] = new JsonObject { ["connected"] = Deck != null, ["rows"] = Cfg.Device.Rows, ["cols"] = Cfg.Device.Cols },
-            ["page"] = Page, ["startPage"] = Cfg.StartPage,
-            ["canBack"] = _history.Count > 0 || Page != Cfg.StartPage,
-            ["pages"] = new JsonArray(Cfg.PageNames.Select(n => (JsonNode)n).ToArray()),
+            ["deck"] = DeckJson(def).Also(o => o["connected"] = Connected(def)),
+            ["decks"] = new JsonArray(Cfg.Decks.Select(d => (JsonNode)DeckJson(d).Also(o => o["connected"] = Connected(d))).ToArray()),
+            ["fifineConnected"] = Deck != null,
+            ["limits"] = new JsonObject
+            {
+                ["minKeySize"] = DeckDef.MinKeySize, ["maxKeySize"] = DeckDef.MaxKeySize, ["maxRowsCols"] = DeckDef.MaxRowsCols,
+                ["defaultKeySize"] = DeckDef.DefaultKeySize,
+            },
+            ["page"] = v.Page, ["startPage"] = def.StartPage,
+            ["canBack"] = v.History.Count > 0 || v.Page != def.StartPage,
+            ["pages"] = new JsonArray(def.PageNames.Select(n => (JsonNode)n).ToArray()),
             ["keys"] = keys, ["plugins"] = plugins, ["port"] = Server?.Port,
             ["update"] = Updates.ToJson(),
         };
     }
 
-    HttpResponse Preview(int pos)
+    HttpResponse Preview(DeckView v, int pos)
     {
-        if (pos < 1 || pos > Cfg.Device.Keys) return HttpResponse.NotFound;
+        if (pos < 1 || pos > Def(v).Keys) return HttpResponse.NotFound;
         const int size = 144;
         var d = new DeviceConfig { ImageSize = size };
-        var jpg = Render.KeyJpeg(Look(pos), d, _baseDir, fontScale: (float)size / Cfg.Device.ImageSize);
+        var jpg = Render.KeyJpeg(Look(v, pos), d, _baseDir, fontScale: (float)size / Cfg.Device.ImageSize);
         return HttpResponse.Bytes(jpg, "image/jpeg");
     }
 
@@ -290,13 +314,13 @@ public sealed partial class DeckApp
     }
 
     /// <summary>Daten, mit denen die GUI die Einstellungsseite (Property Inspector) eines Plugins verbindet.</summary>
-    HttpResponse Inspector(int pos)
+    HttpResponse Inspector(DeckView v, int pos)
     {
-        var inst = InstanceAt(pos);
+        var inst = InstanceAt(v, pos);
         if (inst?.Action.PropertyInspectorPath is not { } pi) return HttpResponse.NotFound;
         var actionInfo = new JsonObject
         {
-            ["action"] = inst.Action.Uuid, ["context"] = inst.Context, ["device"] = PluginHost.DeviceId,
+            ["action"] = inst.Action.Uuid, ["context"] = inst.Context, ["device"] = DeviceIdOf(inst),
             ["payload"] = InstancePayload(inst),
         };
         return HttpResponse.Json(new JsonObject
@@ -340,13 +364,85 @@ public sealed partial class DeckApp
         return new HttpResponse { ContentType = "text/html; charset=utf-8", Body = Encoding.UTF8.GetBytes(html) };
     }
 
-    // ------------------------------------------------------------------ Änderungen aus der GUI
+    // ------------------------------------------------------------------ Decks anlegen/ändern/löschen
 
-    HttpResponse SetKeyFromGui(JsonObject body)
+    static int? IntOf(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i
+        : n is JsonValue s && s.TryGetValue<string>(out var t) && int.TryParse(t, out var j) ? j : null;
+
+    /// <summary>Raster prüfen: Zeilen/Spalten 1–50, Tastengröße 32–256 px.</summary>
+    static string? CheckGrid(int? rows, int? cols, int? keySize)
     {
-        if ((int?)body["pos"] is not int pos || pos < 1 || pos > Cfg.Device.Keys) return HttpResponse.Text("pos fehlt", 400);
+        if (rows is < 1 or > DeckDef.MaxRowsCols || cols is < 1 or > DeckDef.MaxRowsCols)
+            return $"Zeilen und Spalten müssen zwischen 1 und {DeckDef.MaxRowsCols} liegen.";
+        if (keySize is < DeckDef.MinKeySize or > DeckDef.MaxKeySize)
+            return $"Die Tastengröße muss zwischen {DeckDef.MinKeySize} und {DeckDef.MaxKeySize} px liegen.";
+        return null;
+    }
+
+    /// <summary>POST /api/deck/create {name, type: virtual|tablet, rows, cols, keySize}</summary>
+    HttpResponse CreateDeck(JsonObject body)
+    {
+        var type = (string?)body["type"] ?? DeckDef.Virtual;
+        if (type != DeckDef.Virtual && type != DeckDef.Tablet) return HttpResponse.Text("Unbekannter Deck-Typ.", 400);
+        int rows = IntOf(body["rows"]) ?? 3, cols = IntOf(body["cols"]) ?? 5, size = IntOf(body["keySize"]) ?? DeckDef.DefaultKeySize;
+        if (CheckGrid(rows, cols, size) is { } err) return HttpResponse.Text(err, 400);
+        DeckView v;
         lock (_sync)
         {
+            var d = Cfg.AddDeck((string?)body["name"] ?? "", type, rows, cols, size);
+            SaveConfig();
+            UpdatePluginDevices();
+            SyncViews();
+            v = _views[d.Id];
+            Log.Info($"Deck angelegt: {d.Name} ({d.Id}, {d.Rows}×{d.Cols})");
+        }
+        RenderPage(v);
+        lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
+    }
+
+    /// <summary>POST /api/deck/update {deck, name, rows, cols, keySize} – beim fifine-Deck nur der Name.</summary>
+    HttpResponse UpdateDeck(DeckView v, JsonObject body)
+    {
+        int? rows = IntOf(body["rows"]), cols = IntOf(body["cols"]), size = IntOf(body["keySize"]);
+        if (CheckGrid(rows, cols, size) is { } err) return HttpResponse.Text(err, 400);
+        lock (_sync)
+        {
+            var d = Def(v);
+            Cfg.UpdateDeck(d, (string?)body["name"], rows, cols, size);
+            SaveConfig();
+            UpdatePluginDevices();
+            SyncViews();
+            v.Shown.Clear();
+        }
+        RenderPage(v);
+        lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
+    }
+
+    /// <summary>POST /api/deck/delete {deck} – Deck mit allen Seiten löschen (nicht das fifine-Deck).</summary>
+    HttpResponse DeleteDeck(DeckView v)
+    {
+        lock (_sync)
+        {
+            var d = Def(v);
+            if (d.IsFifine) return HttpResponse.Text("Das fifine-Deck kann nicht gelöscht werden.", 409);
+            Cfg.RemoveDeck(d);
+            SaveConfig();
+            UpdatePluginDevices();
+            SyncViews();
+            SyncInstances();
+            Log.Info($"Deck gelöscht: {d.Name} ({d.Id})");
+            return HttpResponse.Json(State(Main).ToJsonString());
+        }
+    }
+
+    // ------------------------------------------------------------------ Änderungen aus der GUI
+
+    HttpResponse SetKeyFromGui(DeckView v, JsonObject body)
+    {
+        lock (_sync)
+        {
+            var def = Def(v);
+            if ((int?)body["pos"] is not int pos || pos < 1 || pos > def.Keys) return HttpResponse.Text("pos fehlt", 400);
             var spec = body["spec"] as JsonObject;
             if (spec != null)
             {
@@ -356,67 +452,74 @@ public sealed partial class DeckApp
                     spec.Remove(k);
                 if (spec["plugin"] is JsonObject pl)
                 {
-                    // Einstellungen behalten, wenn die gleiche Plugin-Aktion bleibt
-                    var old = KeySpec(pos)?["plugin"] as JsonObject;
-                    if (pl["settings"] is not JsonObject)
-                        pl["settings"] = old != null && (string?)old["uuid"] == (string?)pl["uuid"] && old["settings"] is JsonObject os
-                            ? os.DeepClone() : new JsonObject();
+                    // Einstellungen behalten, wenn die gleiche Plugin-Aktion bleibt.
+                    // Bei echten Plugins gelten immer die gespeicherten Einstellungen: Die Oberfläche schickt beim
+                    // Ändern von Anzeigetext, Icon usw. die Einstellungen mit, die sie beim Öffnen der Taste hatte.
+                    // Hat die Einstellungsseite des Plugins inzwischen etwas geändert (z. B. das Gerät), wäre das sonst weg.
+                    var old = KeySpec(v, pos)?["plugin"] as JsonObject;
+                    bool same = old != null && (string?)old["uuid"] == (string?)pl["uuid"] && old["settings"] is JsonObject;
+                    bool realPlugin = BuiltinAction(spec) == null;
+                    if (same && (realPlugin || pl["settings"] is not JsonObject)) pl["settings"] = old!["settings"]!.DeepClone();
+                    else if (pl["settings"] is not JsonObject) pl["settings"] = new JsonObject();
                 }
                 if (spec.Count == 0) spec = null;
             }
             // Wird eine Taste mit Untermenü geleert, verschwinden auch ihre Untermenüs.
-            var removed = spec == null ? Cfg.SubPagesOf(KeySpec(pos), Page) : [];
-            Cfg.SetKey(Page, pos, spec);
-            _commandOutput.Remove((Page, pos));
+            var removed = spec == null ? def.SubPagesOf(KeySpec(v, pos), v.Page) : [];
+            def.SetKey(v.Page, pos, spec);
+            v.CommandOutput.Remove((v.Page, pos));
             foreach (var name in removed)
             {
-                Cfg.RemovePage(name);
-                foreach (var k in _commandOutput.Keys.Where(k => k.Item1 == name).ToList()) _commandOutput.Remove(k);
+                def.RemovePage(name);
+                foreach (var k in v.CommandOutput.Keys.Where(k => k.Item1 == name).ToList()) v.CommandOutput.Remove(k);
             }
             if (removed.Count > 0)
             {
-                var keep = _history.Reverse().Where(p => !removed.Contains(p) && Cfg.HasPage(p)).ToList();
-                _history.Clear();
-                foreach (var p in keep) _history.Push(p);
-                Log.Info($"Untermenüs gelöscht: {string.Join(", ", removed)}");
+                var keep = v.History.Reverse().Where(p => !removed.Contains(p) && def.HasPage(p)).ToList();
+                v.History.Clear();
+                foreach (var p in keep) v.History.Push(p);
+                Log.Info($"Deck '{v.Id}': Untermenüs gelöscht: {string.Join(", ", removed)}");
             }
             SaveConfig();
             SyncInstances();
-            RenderKeys([pos], force: true);
-            return HttpResponse.Json(State().ToJsonString());
+            RenderKeys(v, [pos], force: true);
+            return HttpResponse.Json(State(v).ToJsonString());
         }
     }
 
-    HttpResponse MoveKey(JsonObject body)
+    HttpResponse MoveKey(DeckView v, JsonObject body)
     {
         if ((int?)body["from"] is not int from || (int?)body["to"] is not int to) return HttpResponse.Text("from/to fehlt", 400);
         lock (_sync)
         {
-            var a = KeySpec(from)?.DeepClone() as JsonObject; var b = KeySpec(to)?.DeepClone() as JsonObject;
-            Cfg.SetKey(Page, to, a); Cfg.SetKey(Page, from, b);
+            var def = Def(v);
+            if (from < 1 || to < 1 || from > def.Keys || to > def.Keys) return HttpResponse.Text("from/to ungültig", 400);
+            var a = KeySpec(v, from)?.DeepClone() as JsonObject; var b = KeySpec(v, to)?.DeepClone() as JsonObject;
+            def.SetKey(v.Page, to, a); def.SetKey(v.Page, from, b);
             SaveConfig();
             SyncInstances();
-            RenderKeys([from, to], force: true);
-            return HttpResponse.Json(State().ToJsonString());
+            RenderKeys(v, [from, to], force: true);
+            return HttpResponse.Json(State(v).ToJsonString());
         }
     }
 
-    HttpResponse CreateSubmenu(JsonObject body)
+    HttpResponse CreateSubmenu(DeckView v, JsonObject body)
     {
-        if ((int?)body["pos"] is not int pos || pos < 1 || pos > Cfg.Device.Keys) return HttpResponse.Text("pos fehlt", 400);
         lock (_sync)
         {
-            var name = Cfg.NewPageName((string?)body["name"] ?? "Untermenü");
-            var existing = KeySpec(pos);
+            var def = Def(v);
+            if ((int?)body["pos"] is not int pos || pos < 1 || pos > def.Keys) return HttpResponse.Text("pos fehlt", 400);
+            var name = def.NewPageName((string?)body["name"] ?? "Untermenü");
+            var existing = KeySpec(v, pos);
             var spec = new JsonObject { ["label"] = (string?)existing?["label"] ?? name, ["action"] = new JsonObject { ["type"] = "page", ["page"] = name } };
             foreach (var k in new[] { "icon", "bg", "fg", "font_size" }) if (existing?[k] != null) spec[k] = existing[k]!.DeepClone();
-            Cfg.SetKey(Page, pos, spec);
+            def.SetKey(v.Page, pos, spec);
             // Im neuen Untermenü gleich eine Zurück-Taste (oben links)
-            Cfg.SetKey(name, 1, new JsonObject { ["label"] = "← Zurück", ["bg"] = "#333333", ["action"] = new JsonObject { ["type"] = "back" } });
+            def.SetKey(name, 1, new JsonObject { ["label"] = "← Zurück", ["bg"] = "#333333", ["action"] = new JsonObject { ["type"] = "back" } });
             SaveConfig();
             SyncInstances();
-            RenderKeys([pos], force: true);
-            var st = State(); st["created"] = name;
+            RenderKeys(v, [pos], force: true);
+            var st = State(v); st["created"] = name;
             return HttpResponse.Json(st.ToJsonString());
         }
     }
@@ -482,8 +585,8 @@ public sealed partial class DeckApp
     Dictionary<string, int> ActionUsage()
     {
         var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var page in Cfg.PageNames)
-            foreach (var (_, k) in Cfg.KeysOf(page))
+        foreach (var deck in Cfg.Decks)
+            foreach (var (_, _, k) in deck.AllKeys())
                 if (k?["plugin"]?["uuid"] is JsonValue v && v.TryGetValue<string>(out var au))
                     d[au] = d.GetValueOrDefault(au) + 1;
         return d;
@@ -543,12 +646,12 @@ public sealed partial class DeckApp
                 Directory.Move(staged, target);
                 added = Plugins.Add(target);
                 SyncInstances();
-                RenderKeys(Enumerable.Range(1, Cfg.Device.Keys), force: true);
+                RenderAllKeys(force: true);
             }
             NotifyGui(new JsonObject { ["event"] = "plugins" });
             lock (_sync)
             {
-                var st = State();
+                var st = State(GuiView(r.Q("deck")));
                 st["imported"] = new JsonObject { ["uuid"] = added.Uuid, ["name"] = added.Name, ["replaced"] = replaced, ["error"] = added.Error };
                 return HttpResponse.Json(st.ToJsonString());
             }
@@ -557,7 +660,7 @@ public sealed partial class DeckApp
     }
 
     /// <summary>POST /api/plugin/delete {uuid, clearKeys} – Plugin beenden und seinen Ordner löschen.</summary>
-    HttpResponse DeletePlugin(JsonObject body)
+    HttpResponse DeletePlugin(DeckView gv, JsonObject body)
     {
         var uuid = (string?)body["uuid"];
         bool clearKeys = (bool?)body["clearKeys"] ?? false;
@@ -573,23 +676,29 @@ public sealed partial class DeckApp
             Plugins.Remove(pl);
             if (clearKeys)
             {
-                foreach (var page in Cfg.PageNames.ToList())
-                    foreach (var (pos, k) in Cfg.KeysOf(page).ToList())
-                        if (k?["plugin"]?["uuid"] is JsonValue v && v.TryGetValue<string>(out var au) && ids.Contains(au) && int.TryParse(pos, out var ip))
-                            Cfg.SetKey(page, ip, null);
+                foreach (var deck in Cfg.Decks)
+                    foreach (var (page, name, k) in deck.AllKeys())
+                        if (k?["plugin"]?["uuid"] is JsonValue v && v.TryGetValue<string>(out var au) && ids.Contains(au))
+                            deck.KeysOf(page).Remove(name);
                 SaveConfig();
             }
             folderGone = PluginPackage.TryDelete(pl.Dir);
             SyncInstances();
-            RenderKeys(Enumerable.Range(1, Cfg.Device.Keys), force: true);
+            RenderAllKeys(force: true);
         }
         if (!folderGone) Log.Warn($"Ordner von {pname} konnte nicht gelöscht werden – nach einem Neustart von BullDeck nochmal versuchen.");
         NotifyGui(new JsonObject { ["event"] = "plugins" });
         lock (_sync)
         {
-            var st = State();
+            var st = State(gv);
             st["deleted"] = new JsonObject { ["name"] = pname, ["folderDeleted"] = folderGone };
             return HttpResponse.Json(st.ToJsonString());
         }
     }
+}
+
+static class JsonExt
+{
+    /// <summary>Objekt nach dem Anlegen noch ergänzen (für kurze Ausdrücke).</summary>
+    public static T Also<T>(this T o, Action<T> f) { f(o); return o; }
 }

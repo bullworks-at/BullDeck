@@ -9,19 +9,20 @@ public sealed class Actions(DeckApp app, Config cfg)
 {
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
-    public void Run(JsonNode? action)
+    /// <summary>Aktion einer Taste ausführen. <paramref name="view"/> ist das Deck der Taste (für Untermenü/Zurück).</summary>
+    public void Run(DeckView view, JsonNode? action)
     {
         if (action == null) return;
         Task.Run(async () =>
         {
-            try { await Exec(action); }
+            try { await Exec(view, action); }
             catch (Exception e) { Log.Error($"Aktion fehlgeschlagen: {e.Message}"); }
         });
     }
 
     static string S(JsonNode a, string k) => (string?)a[k] ?? throw new ArgumentException($"'{k}' fehlt");
 
-    async Task Exec(JsonNode a)
+    async Task Exec(DeckView view, JsonNode a)
     {
         if (a is JsonArray arr) { a = new JsonObject { ["type"] = "multi", ["actions"] = arr.DeepClone() }; }
         var type = (string?)a["type"];
@@ -41,15 +42,15 @@ public sealed class Actions(DeckApp app, Config cfg)
                 break;
             }
             case "url": Process.Start(new ProcessStartInfo(S(a, "url")) { UseShellExecute = true }); break;
-            case "page": app.ShowPage((string?)a["page"]); break;
-            case "back": app.Back(); break;
+            case "page": app.ShowPage(view, (string?)a["page"]); break;
+            case "back": app.Back(view); break;
             case "brightness": app.ChangeBrightness((int?)a["set"], (int?)a["delta"]); break;
             case "sleep": app.ToggleSleep(); break;
             case "delay": await Task.Delay((int?)a["ms"] ?? 100); break;
             case "multi":
                 foreach (var sub in a["actions"]?.AsArray() ?? [])
                 {
-                    await Exec(sub!);
+                    await Exec(view, sub!);
                     if ((int?)a["delay_ms"] is int d and > 0) await Task.Delay(d);
                 }
                 break;

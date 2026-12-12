@@ -7,7 +7,7 @@ namespace BullDeck;
 /// <summary>Eine Plugin-Aktion auf einer sichtbaren Taste (Stream Deck nennt das „Kontext“).</summary>
 public sealed class KeyInstance
 {
-    public required string Context, Page;
+    public required string Context, Page, DeckId;
     public required int Pos;
     public required PluginAction Action;
     public JsonObject Settings = new();
@@ -20,20 +20,29 @@ public sealed class KeyInstance
     public string? SentTitle;
 }
 
+/// <summary>Laufzeit-Zustand eines Decks: aktuelle Seite, Verlauf (Zurück), zuletzt gezeichnete Tasten.</summary>
+public sealed class DeckView(string id)
+{
+    public readonly string Id = id;
+    public string Page = "";
+    public readonly Stack<string> History = new();
+    public readonly Dictionary<int, string> Shown = new();          // was zuletzt gezeichnet wurde (je Position)
+    public readonly Dictionary<int, int> Version = new();           // für die GUI-Vorschau
+    public readonly Dictionary<(string page, int pos), string> CommandOutput = new();   // „Ausgabe auf der Taste“ (Run Command)
+}
+
 /// <summary>
-/// Herzstück: aktuelle Seite, Tasten (eingebaute Aktionen und Plugin-Aktionen), Gerät, Plugins, GUI.
+/// Herzstück: Decks mit ihren Seiten, Tasten (eingebaute Aktionen und Plugin-Aktionen), Gerät, Plugins, GUI.
+/// Jedes Deck hat einen eigenen <see cref="DeckView"/>; das fifine-Deck ist <see cref="Main"/>.
 /// Alle Änderungen am Zustand laufen unter _sync.
 /// </summary>
 public sealed partial class DeckApp
 {
     readonly string _configPath, _baseDir, _appDir, _dataDir, _cacheDir;
     readonly object _sync = new();
-    readonly Stack<string> _history = new();
     readonly HashSet<int> _pressed = [];
-    readonly Dictionary<int, string> _shown = new();          // was zuletzt auf dem Gerät war (je Position)
-    readonly Dictionary<int, int> _version = new();           // für die GUI-Vorschau
+    readonly Dictionary<string, DeckView> _views = new();
     readonly Dictionary<string, KeyInstance> _instances = new();
-    readonly Dictionary<(string page, int pos), string> _commandOutput = new();   // „Ausgabe auf der Taste“ (Run Command)
     DateTime _mtime, _lastActivity = DateTime.Now;
     Actions _actions;
     bool _deckErrorLogged;
@@ -45,7 +54,10 @@ public sealed partial class DeckApp
     public Deck? Deck { get; private set; }
     public PluginHost Plugins { get; }
     public WebServer? Server { get; private set; }
-    public string Page { get; private set; }
+    /// <summary>Zustand des fifine-Decks.</summary>
+    public DeckView Main => _views[DeckDef.Fifine];
+    /// <summary>Aktuelle Seite des fifine-Decks.</summary>
+    public string Page => Main.Page;
     public int Brightness { get; private set; }
     public bool Sleeping { get; private set; }
 
@@ -58,14 +70,38 @@ public sealed partial class DeckApp
         MigrateOldDataDir(Path.Combine(_baseDir, "fdeck-data"), _dataDir);
         _cacheDir = Path.Combine(_dataDir, "cache");
         Directory.CreateDirectory(_cacheDir);
-        Cfg = Config.Load(_configPath);
-        if (Cfg.MigrateUrlKeys()) File.WriteAllText(_configPath, Cfg.ToJson());
+        Cfg = LoadConfig(_configPath);
+        if (Cfg.MigrateUrlKeys() || Cfg.Migrated) File.WriteAllText(_configPath, Cfg.ToJson());
         _mtime = File.GetLastWriteTimeUtc(_configPath);
         _actions = new Actions(this, Cfg);
-        Page = Cfg.StartPage;
+        SyncViews();
         Brightness = Cfg.Device.Brightness;
         Plugins = new PluginHost(_dataDir);
     }
+
+    // ------------------------------------------------------------------ Decks
+
+    /// <summary>Zustände an die Decks der Konfiguration anpassen (neue anlegen, gelöschte entfernen, Seiten prüfen).</summary>
+    void SyncViews()
+    {
+        foreach (var id in _views.Keys.Where(id => Cfg.FindDeck(id) == null).ToList())
+        {
+            foreach (var (ctx, inst) in _instances.Where(kv => kv.Value.DeckId == id).ToList())
+            {
+                if (inst.Appeared) Plugins?.Send(inst.Action.Plugin, Event("willDisappear", inst));
+                _instances.Remove(ctx);
+            }
+            _views.Remove(id);
+        }
+        foreach (var d in Cfg.Decks)
+        {
+            if (!_views.TryGetValue(d.Id, out var v)) _views[d.Id] = v = new DeckView(d.Id) { Page = d.StartPage };
+            if (!d.HasPage(v.Page)) { v.Page = d.StartPage; v.History.Clear(); }
+        }
+    }
+
+    DeckDef Def(DeckView v) => Cfg.FindDeck(v.Id) ?? Cfg.Fifine;
+    DeckView? View(string? id) => id != null && _views.TryGetValue(id, out var v) ? v : null;
 
     // ------------------------------------------------------------------ Positionen
 
@@ -77,38 +113,49 @@ public sealed partial class DeckApp
         return i >= 0 ? i + 1 : null;
     }
 
-    public JsonObject? KeySpec(int pos) => Cfg.GetKey(Page, pos);
+    public JsonObject? KeySpec(DeckView v, int pos) => Def(v).GetKey(v.Page, pos);
 
-    static string ContextFor(string page, int pos) =>
-        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{page}\n{pos}")))[..32];
+    /// <summary>Kontext einer Plugin-Taste. Beim fifine-Deck wie bisher (Seite + Position), sonst mit Deck-Kennung.</summary>
+    static string ContextFor(string deckId, string page, int pos) =>
+        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(deckId == DeckDef.Fifine ? $"{page}\n{pos}" : $"{deckId}\n{page}\n{pos}")))[..32];
 
-    KeyInstance? InstanceAt(int pos) => _instances.Values.FirstOrDefault(i => i.Pos == pos && i.Page == Page);
+    KeyInstance? InstanceAt(DeckView v, int pos) => _instances.Values.FirstOrDefault(i => i.DeckId == v.Id && i.Pos == pos && i.Page == v.Page);
 
-    JsonObject Coordinates(int pos) => new() { ["column"] = (pos - 1) % Cfg.Device.Cols, ["row"] = (pos - 1) / Cfg.Device.Cols };
+    JsonObject Coordinates(KeyInstance i)
+    {
+        var cols = Cfg.FindDeck(i.DeckId)?.Cols ?? Cfg.Device.Cols;
+        return new() { ["column"] = (i.Pos - 1) % cols, ["row"] = (i.Pos - 1) / cols };
+    }
+
+    string DeviceIdOf(KeyInstance i) => Cfg.FindDeck(i.DeckId) is { } d ? PluginHost.DeviceIdFor(d) : PluginHost.DeviceId;
 
     JsonObject InstancePayload(KeyInstance i) => new()
     {
-        ["settings"] = i.Settings.DeepClone(), ["coordinates"] = Coordinates(i.Pos),
+        ["settings"] = i.Settings.DeepClone(), ["coordinates"] = Coordinates(i),
         ["controller"] = "Keypad", ["state"] = i.State, ["isInMultiAction"] = false,
     };
 
     JsonObject Event(string ev, KeyInstance i, JsonNode? payload = null) => new()
     {
         ["event"] = ev, ["action"] = i.Action.Uuid, ["context"] = i.Context,
-        ["device"] = PluginHost.DeviceId, ["payload"] = payload ?? InstancePayload(i),
+        ["device"] = DeviceIdOf(i), ["payload"] = payload ?? InstancePayload(i),
     };
 
     // ------------------------------------------------------------------ Plugin-Instanzen
 
-    /// <summary>Plugin-Tasten der aktuellen Seite anmelden (willAppear) bzw. abmelden (willDisappear).</summary>
+    /// <summary>Plugin-Tasten der aktuellen Seiten aller Decks anmelden (willAppear) bzw. abmelden (willDisappear).</summary>
     void SyncInstances()
     {
-        var wanted = new Dictionary<string, (int pos, PluginAction act, JsonObject settings)>();
-        for (int pos = 1; pos <= Cfg.Device.Keys; pos++)
+        var wanted = new Dictionary<string, (DeckView v, int pos, PluginAction act, JsonObject settings)>();
+        foreach (var v in _views.Values)
         {
-            if (KeySpec(pos)?["plugin"] is not JsonObject pl || (string?)pl["uuid"] is not { } au) continue;
-            if (!Plugins.Actions.TryGetValue(au, out var act)) continue;
-            wanted[ContextFor(Page, pos)] = (pos, act, pl["settings"] as JsonObject ?? new JsonObject());
+            var d = Def(v);
+            for (int pos = 1; pos <= d.Keys; pos++)
+            {
+                if (d.GetKey(v.Page, pos)?["plugin"] is not JsonObject pl || (string?)pl["uuid"] is not { } au) continue;
+                if (!Plugins.Actions.TryGetValue(au, out var act)) continue;
+                wanted[ContextFor(v.Id, v.Page, pos)] = (v, pos, act, pl["settings"] as JsonObject ?? new JsonObject());
+            }
         }
         foreach (var (ctx, inst) in _instances.ToList())
             if (!wanted.TryGetValue(ctx, out var w) || w.act != inst.Action)
@@ -119,7 +166,7 @@ public sealed partial class DeckApp
         foreach (var (ctx, w) in wanted)
         {
             if (_instances.TryGetValue(ctx, out var inst)) { inst.Settings = (JsonObject)w.settings.DeepClone(); SendTitle(inst); continue; }
-            inst = new KeyInstance { Context = ctx, Page = Page, Pos = w.pos, Action = w.act, Settings = (JsonObject)w.settings.DeepClone() };
+            inst = new KeyInstance { Context = ctx, DeckId = w.v.Id, Page = w.v.Page, Pos = w.pos, Action = w.act, Settings = (JsonObject)w.settings.DeepClone() };
             _instances[ctx] = inst;
             Appear(inst);
         }
@@ -141,7 +188,7 @@ public sealed partial class DeckApp
     void SendTitle(KeyInstance inst)
     {
         if (!inst.Appeared) return;
-        var title = (string?)KeySpec(inst.Pos)?["label"] ?? "";
+        var title = (string?)SpecOf(inst)?["label"] ?? "";
         if (title == (inst.SentTitle ?? "") && (inst.SentTitle != null || title.Length == 0)) return;
         inst.SentTitle = title;
         var payload = InstancePayload(inst);
@@ -152,6 +199,15 @@ public sealed partial class DeckApp
             ["showTitle"] = true, ["titleAlignment"] = "bottom", ["titleColor"] = "#ffffff",
         };
         Plugins.Send(inst.Action.Plugin, Event("titleParametersDidChange", inst, payload));
+    }
+
+    /// <summary>Tasteninhalt zu einer Plugin-Instanz (aus ihrem Deck und ihrer Seite).</summary>
+    JsonObject? SpecOf(KeyInstance i) => Cfg.FindDeck(i.DeckId)?.GetKey(i.Page, i.Pos);
+
+    /// <summary>Taste einer Plugin-Instanz neu zeichnen (nur wenn ihre Seite gerade angezeigt wird).</summary>
+    void RenderInstance(KeyInstance i)
+    {
+        if (View(i.DeckId) is { } v && v.Page == i.Page) RenderKeys(v, [i.Pos]);
     }
 
     void OnPluginConnected(Plugin p)
@@ -176,7 +232,7 @@ public sealed partial class DeckApp
             {
                 case "setSettings":
                     inst.Settings = payload as JsonObject is { } ps ? (JsonObject)ps.DeepClone() : new JsonObject();
-                    if (KeySpec(inst.Pos)?["plugin"] is JsonObject pl) { pl["settings"] = inst.Settings.DeepClone(); SaveConfig(); }
+                    if (SpecOf(inst)?["plugin"] is JsonObject pl) { pl["settings"] = inst.Settings.DeepClone(); SaveConfig(); }
                     var dr = Event("didReceiveSettings", inst);
                     if (fromInspector) Plugins.Send(inst.Action.Plugin, dr); else Plugins.SendToInspector(ctx, dr);
                     break;
@@ -187,24 +243,23 @@ public sealed partial class DeckApp
                 case "setTitle":
                     inst.Titles[st ?? -1] = (string?)payload?["title"];
                     if (st == null) foreach (var k in inst.Titles.Keys.Where(k => k >= 0).ToList()) inst.Titles.Remove(k);
-                    RenderKeys([inst.Pos]);
+                    RenderInstance(inst);
                     break;
                 case "setImage":
                     inst.Images[st ?? -1] = StoreImage(inst.Action.Plugin, (string?)payload?["image"]);
                     if (st == null) foreach (var k in inst.Images.Keys.Where(k => k >= 0).ToList()) inst.Images.Remove(k);
-                    RenderKeys([inst.Pos]);
+                    RenderInstance(inst);
                     break;
                 case "setState":
                     inst.State = Math.Clamp(st ?? 0, 0, Math.Max(0, inst.Action.States.Count - 1));
-                    RenderKeys([inst.Pos]);
+                    RenderInstance(inst);
                     break;
                 case "showOk":
                 case "showAlert":
                     inst.Flash = ev == "showOk" ? "ok" : "alert";
                     inst.FlashUntil = Environment.TickCount64 + 1200;
-                    RenderKeys([inst.Pos]);
-                    var pos = inst.Pos;
-                    Task.Delay(1300).ContinueWith(_ => { lock (_sync) { inst.Flash = null; if (_instances.ContainsValue(inst)) RenderKeys([pos]); } });
+                    RenderInstance(inst);
+                    Task.Delay(1300).ContinueWith(_ => { lock (_sync) { inst.Flash = null; if (_instances.ContainsValue(inst)) RenderInstance(inst); } });
                     break;
                 case "sendToPropertyInspector":
                     Plugins.SendToInspector(ctx, Event("sendToPropertyInspector", inst, payload?.DeepClone()));
@@ -226,7 +281,7 @@ public sealed partial class DeckApp
                 Plugins.Send(inst.Action.Plugin, new JsonObject
                 {
                     ["event"] = open ? "propertyInspectorDidAppear" : "propertyInspectorDidDisappear",
-                    ["action"] = inst.Action.Uuid, ["context"] = ctx, ["device"] = PluginHost.DeviceId,
+                    ["action"] = inst.Action.Uuid, ["context"] = ctx, ["device"] = DeviceIdOf(inst),
                 });
     }
 
@@ -307,14 +362,14 @@ public sealed partial class DeckApp
     // ------------------------------------------------------------------ Darstellung
 
     /// <summary>Was auf einer Taste zu sehen ist (eingebaute Aktion: Konfiguration; Plugin: Bild/Titel des Plugins).</summary>
-    public JsonObject? Look(int pos)
+    public JsonObject? Look(DeckView v, int pos)
     {
-        var raw = KeySpec(pos);
+        var raw = KeySpec(v, pos);
         if (raw?["plugin"] is not JsonObject pl) return WithUsableIcon(raw);
-        if (BuiltinAction(raw) is { } builtin) return WithUsableIcon(BuiltinLook(pos, raw, builtin));
+        if (BuiltinAction(raw) is { } builtin) return WithUsableIcon(BuiltinLook(v, pos, raw, builtin));
         var r = new JsonObject { ["bg"] = (string?)raw["bg"] ?? "#000000", ["title_overlay"] = true };
         foreach (var k in new[] { "fg", "font_size", "title_align" }) if (raw[k] != null) r[k] = raw[k]!.DeepClone();
-        var inst = InstanceAt(pos);
+        var inst = InstanceAt(v, pos);
         if (inst == null)
         {
             // Plugin fehlt oder ist nicht installiert
@@ -380,12 +435,12 @@ public sealed partial class DeckApp
         return (uuid, pl["settings"] as JsonObject ?? new JsonObject());
     }
 
-    JsonObject BuiltinLook(int pos, JsonObject raw, (string uuid, JsonObject settings) b)
+    JsonObject BuiltinLook(DeckView v, int pos, JsonObject raw, (string uuid, JsonObject settings) b)
     {
         var r = (JsonObject)raw.DeepClone();
         r.Remove("plugin");
         bool show = b.settings["show"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
-        if (show && _commandOutput.TryGetValue((Page, pos), out var output)) r["label"] = output;
+        if (show && v.CommandOutput.TryGetValue((v.Page, pos), out var output)) r["label"] = output;
         else if (r["label"] == null) r["label"] = StarterPack.Actions[b.uuid].Label;
         return r;
     }
@@ -393,33 +448,50 @@ public sealed partial class DeckApp
     static string Sig(JsonObject? e) =>
         e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align" }.Select(k => e[k]?.ToJsonString() ?? ""));
 
-    /// <summary>Tasten neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
-    void RenderKeys(IEnumerable<int> positions, bool force = false)
+    /// <summary>Tasten eines Decks neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
+    void RenderKeys(DeckView v, IEnumerable<int> positions, bool force = false)
     {
         var changed = new List<int>();
+        var keys = Def(v).Keys;
+        bool device = v.Id == DeckDef.Fifine && Deck != null && !Sleeping;
         foreach (var pos in positions)
         {
-            if (pos < 1 || pos > Cfg.Device.Keys) continue;
-            var look = Look(pos);
+            if (pos < 1 || pos > keys) continue;
+            var look = Look(v, pos);
             var sig = Sig(look);
-            if (!force && _shown.TryGetValue(pos, out var old) && old == sig) continue;
-            _shown[pos] = sig;
-            _version[pos] = _version.GetValueOrDefault(pos) + 1;
+            if (!force && v.Shown.TryGetValue(pos, out var old) && old == sig) continue;
+            v.Shown[pos] = sig;
+            v.Version[pos] = v.Version.GetValueOrDefault(pos) + 1;
             changed.Add(pos);
-            if (Deck != null && !Sleeping) QueueImage(pos, look);
+            if (device) QueueImage(pos, look);
         }
-        if (changed.Count > 0) NotifyGui(new JsonObject { ["event"] = "keys", ["page"] = Page, ["changed"] = new JsonArray(changed.Select(p => (JsonNode)p).ToArray()) });
+        if (changed.Count > 0) NotifyGui(new JsonObject { ["event"] = "keys", ["deck"] = v.Id, ["page"] = v.Page, ["changed"] = new JsonArray(changed.Select(p => (JsonNode)p).ToArray()) });
     }
 
-    public void RenderPage()
+    /// <summary>Alle Tasten aller Decks neu zeichnen (z. B. nach dem Rastern eines SVG).</summary>
+    void RenderAllKeys(bool force = false)
+    {
+        foreach (var v in _views.Values) RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force);
+    }
+
+    /// <summary>Aktuelle Seite eines Decks anzeigen (alle Tasten neu zeichnen).</summary>
+    public void RenderPage(DeckView v)
     {
         lock (_sync)
         {
             SyncInstances();
-            RenderKeys(Enumerable.Range(1, Cfg.Device.Keys), force: true);
+            RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true);
         }
-        Log.Info($"Seite '{Page}' angezeigt");
-        NotifyGui(new JsonObject { ["event"] = "page", ["page"] = Page });
+        Log.Info($"Deck '{v.Id}': Seite '{v.Page}' angezeigt");
+        NotifyGui(new JsonObject { ["event"] = "page", ["deck"] = v.Id, ["page"] = v.Page });
+    }
+
+    /// <summary>Alle Decks neu zeichnen (nach dem Laden der Konfiguration oder Plugin-Änderungen).</summary>
+    public void RenderAll()
+    {
+        List<DeckView> views;
+        lock (_sync) views = _views.Values.ToList();
+        foreach (var v in views) RenderPage(v);
     }
 
     /// <summary>Bildspeicher des Geräts leeren und die aktuelle Seite neu zeichnen (Knopf in der GUI).</summary>
@@ -430,10 +502,10 @@ public sealed partial class DeckApp
             if (Deck == null) return false;
             try { Deck.ClearMemory(Enumerable.Range(1, Cfg.Device.Keys).Select(ImageForPos)); }
             catch (Exception e) { Log.Error("Gerät: " + e.Message); return false; }
-            _shown.Clear();
+            Main.Shown.Clear();
         }
         Log.Info("Gerätespeicher geleert");
-        RenderPage();
+        RenderPage(Main);
         return true;
     }
 
@@ -451,7 +523,7 @@ public sealed partial class DeckApp
             lock (_sync)
             {
                 if (gen != _releaseGen || Deck == null || Sleeping) return;
-                for (int pos = 1; pos <= Cfg.Device.Keys; pos++) QueueImage(pos, Look(pos));
+                for (int pos = 1; pos <= Cfg.Device.Keys; pos++) QueueImage(pos, Look(Main, pos));
             }
         });
     }
@@ -509,25 +581,26 @@ public sealed partial class DeckApp
         }
     }
 
-    public void ShowPage(string? name)
+    public void ShowPage(DeckView v, string? name)
     {
         lock (_sync)
         {
-            if (name == null || !Cfg.HasPage(name)) { Log.Error($"Seite '{name}' existiert nicht"); return; }
-            if (name != Page) _history.Push(Page);
-            Page = name;
+            if (name == null || !Def(v).HasPage(name)) { Log.Error($"Deck '{v.Id}': Seite '{name}' existiert nicht"); return; }
+            if (name != v.Page) v.History.Push(v.Page);
+            v.Page = name;
         }
-        RenderPage();
+        RenderPage(v);
     }
 
-    public void Back()
+    public void Back(DeckView v)
     {
         lock (_sync)
         {
-            if (_history.Count == 0) { if (Page == Cfg.StartPage) return; Page = Cfg.StartPage; }
-            else Page = _history.Pop();
+            var start = Def(v).StartPage;
+            if (v.History.Count == 0) { if (v.Page == start) return; v.Page = start; }
+            else v.Page = v.History.Pop();
         }
-        RenderPage();
+        RenderPage(v);
     }
 
     public void ChangeBrightness(int? set, int? delta)
@@ -547,7 +620,7 @@ public sealed partial class DeckApp
         Sleeping = false;
         Deck?.Wake();
         Deck?.SetBrightness(Brightness);
-        RenderPage();
+        RenderPage(Main);
     }
 
     // ------------------------------------------------------------------ Tasten
@@ -566,25 +639,25 @@ public sealed partial class DeckApp
         }
         var pos = PosForKey(hw);
         Log.Info($"Taste hw={hw} pos={pos?.ToString() ?? "-"} zustand={state}");
-        if (pos is int p) Press(p, down, up);
+        if (pos is int p) Press(Main, p, down, up);
         if (up) ResendAfterRelease();
     }
 
-    /// <summary>Taste auslösen (vom Gerät oder aus der GUI).</summary>
-    public void Press(int pos, bool down = true, bool up = true)
+    /// <summary>Taste eines Decks auslösen (vom Gerät oder aus der GUI).</summary>
+    public void Press(DeckView v, int pos, bool down = true, bool up = true)
     {
         lock (_sync)
         {
-            var spec = KeySpec(pos);
+            var spec = KeySpec(v, pos);
             if (BuiltinAction(spec) is { } b)
             {
-                var page = Page;
+                var page = v.Page;
                 void Show(string text)
                 {
                     lock (_sync)
                     {
-                        _commandOutput[(page, pos)] = text;
-                        if (Page == page) RenderKeys([pos]);
+                        v.CommandOutput[(page, pos)] = text;
+                        if (v.Page == page) RenderKeys(v, [pos]);
                     }
                 }
                 StarterPack.Run(b.uuid, (JsonObject)b.settings.DeepClone(), down, up, Show);
@@ -592,8 +665,8 @@ public sealed partial class DeckApp
             }
             if (spec?["plugin"] != null)
             {
-                var inst = InstanceAt(pos);
-                if (inst == null || !inst.Action.Plugin.Running) { Log.Warn($"Taste {pos}: Plugin nicht verbunden"); return; }
+                var inst = InstanceAt(v, pos);
+                if (inst == null || !inst.Action.Plugin.Running) { Log.Warn($"Deck '{v.Id}', Taste {pos}: Plugin nicht verbunden"); return; }
                 if (down) Plugins.Send(inst.Action.Plugin, Event("keyDown", inst));
                 if (up)
                 {
@@ -601,12 +674,12 @@ public sealed partial class DeckApp
                     if (inst.Action.States.Count == 2 && !inst.Action.DisableAutomaticStates)
                     {
                         inst.State = 1 - inst.State;     // Stream Deck schaltet Mehrfach-Zustände selbst um
-                        RenderKeys([pos]);
+                        RenderKeys(v, [pos]);
                     }
                 }
                 return;
             }
-            if (down) _actions.Run(spec?["action"]);
+            if (down) _actions.Run(v, spec?["action"]);
         }
     }
 
@@ -640,8 +713,8 @@ public sealed partial class DeckApp
         try
         {
             Thread.Sleep(150); // Editor fertig schreiben lassen
-            var n = Config.Load(_configPath);
-            if (n.MigrateUrlKeys())
+            var n = LoadConfig(_configPath);
+            if (n.MigrateUrlKeys() || n.Migrated)
             {
                 File.WriteAllText(_configPath, n.ToJson());
                 _mtime = File.GetLastWriteTimeUtc(_configPath);
@@ -650,14 +723,36 @@ public sealed partial class DeckApp
             {
                 Cfg = n;
                 _actions = new Actions(this, n);
-                if (!n.HasPage(Page)) { Page = n.StartPage; _history.Clear(); }
+                UpdatePluginDevices();
+                SyncViews();
             }
             Log.Info("Konfiguration neu geladen");
             ApplyDisabledPlugins();
-            RenderPage();
+            RenderAll();
         }
         catch (Exception e) { Log.Error($"config.json fehlerhaft, behalte alte: {e.Message}"); }
     }
+
+    /// <summary>
+    /// config.json laden. Ist sie noch im alten Format (eine Seitenliste), wird vor dem Umstellen
+    /// eine Sicherung „config-sicherung-vor-mehreren-decks-&lt;datum&gt;.json“ daneben abgelegt.
+    /// </summary>
+    static Config LoadConfig(string path)
+    {
+        var text = File.ReadAllText(path);
+        var c = Config.Parse(text);
+        if (c.Migrated)
+        {
+            var backup = Path.Combine(Path.GetDirectoryName(path)!, $"config-sicherung-vor-mehreren-decks-{DateTime.Now:yyyy-MM-dd-HHmmss}.json");
+            File.WriteAllText(backup, text);
+            Log.Info($"Konfiguration auf mehrere Decks umgestellt – Sicherung: {backup}");
+        }
+        return c;
+    }
+
+    /// <summary>Den Plugins gemeldete Geräte (je Deck eines) aus der Konfiguration übernehmen.</summary>
+    void UpdatePluginDevices() =>
+        PluginHost.Devices = Cfg.Decks.Select(d => (PluginHost.DeviceIdFor(d), d.Type == DeckDef.Fifine ? "BullDeck" : d.Name, d.Rows, d.Cols)).ToList();
 
     // ------------------------------------------------------------------ Start
 
@@ -676,11 +771,12 @@ public sealed partial class DeckApp
             ["buttonPressedTextColor"] = "#969696FF", ["disabledColor"] = "#F7821B59",
             ["highlightColor"] = "#F7821BFF", ["mouseDownColor"] = "#CF6304FF",
         },
-        ["devices"] = new JsonArray(new JsonObject
+        ["devices"] = new JsonArray(PluginHost.Devices.Select(d =>
         {
-            ["id"] = PluginHost.DeviceId, ["name"] = "BullDeck", ["type"] = 0,
-            ["size"] = new JsonObject { ["columns"] = Cfg.Device.Cols, ["rows"] = Cfg.Device.Rows },
-        }),
+            var o = PluginHost.DeviceInfo(d.name, d.rows, d.cols);
+            o["id"] = d.id;
+            return (JsonNode)o;
+        }).ToArray()),
     }.ToJsonString();
 
     /// <summary>Server und Plugins starten (ohne Gerät – die GUI funktioniert auch so).</summary>
@@ -706,7 +802,7 @@ public sealed partial class DeckApp
         Log.ToFile(Path.Combine(_dataDir, "logs", "bulldeck.log"));
         ChildProcesses.BindToThisProcess();
         ChildProcesses.KillLeftovers("msedge", Path.Combine(_dataDir, "edge-"));
-        PluginHost.Rows = Cfg.Device.Rows; PluginHost.Cols = Cfg.Device.Cols;
+        UpdatePluginDevices();
         Server = new WebServer(port ?? Cfg.GuiPort);
         Server.OnRequest = HandleHttp;
         Server.OnWebSocket = ws => { if (ws.Path.StartsWith("/gui")) ServeGui(ws); else Plugins.Serve(ws); };
@@ -721,7 +817,7 @@ public sealed partial class DeckApp
         var disabled = Cfg.DisabledPlugins;
         foreach (var p in Plugins.Plugins) p.Disabled = disabled.Contains(p.Uuid);
         Plugins.StartAll();
-        RenderPage();
+        RenderAll();
         Updates.StartPeriodic(() => NotifyGui(new JsonObject { ["event"] = "update" }));
     }
 
@@ -734,8 +830,8 @@ public sealed partial class DeckApp
             d.Init(Brightness);
             d.ClearMemory(Enumerable.Range(1, Cfg.Device.Keys).Select(p => Deck.Maps(Cfg.Device, d.Vid).images is { } m ? m[p - 1] : p));
             if (!_splashShown) { _splashShown = true; ShowSplash(d); }
-            lock (_sync) { Deck = d; _shown.Clear(); }
-            RenderPage();
+            lock (_sync) { Deck = d; Main.Shown.Clear(); }
+            RenderPage(Main);
             d.Start(Cfg.Device.HeartbeatSeconds);
             _deckErrorLogged = false;
             NotifyGui(new JsonObject { ["event"] = "deck", ["connected"] = true });

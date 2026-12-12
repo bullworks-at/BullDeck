@@ -60,6 +60,20 @@ if exist ..\BullDeck-claude-desktop-usage\ClaudeDesktopUsage.csproj (
   if errorlevel 1 goto fehler
 )
 
+rem Dictation ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-dictation).
+if exist ..\BullDeck-dictation\Dictation.csproj (
+  echo Baue Plugin Dictation ...
+  dotnet publish ..\BullDeck-dictation\Dictation.csproj -c Release -o bin\plugins\com.github.bullworks-at.dictation.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Copilot Control ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-copilot-control).
+if exist ..\BullDeck-copilot-control\CopilotControl.csproj (
+  echo Baue Plugin Copilot Control ...
+  dotnet publish ..\BullDeck-copilot-control\CopilotControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.copilotcontrol.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
 if not exist bin\gui\index.html (
   echo FEHLER: bin\gui\index.html fehlt nach dem Bauen.
   goto fehler
@@ -68,8 +82,8 @@ if not exist bin\config.json copy config.example.json bin\config.json >nul
 if exist icons xcopy /e /i /y /q icons bin\icons >nul
 
 echo.
-echo Fertig. Starten mit: bin\BullDeck.exe
-pause
+echo Fertig. BullDeck wird gestartet ...
+call "%~dp0start.bat"
 exit /b 0
 
 :fehler

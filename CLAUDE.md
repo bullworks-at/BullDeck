@@ -1,13 +1,15 @@
 # BullDeck
 
 Eigenes C#-Programm (.NET 10, nur Windows) als Ersatz für die Software „fifine Control Deck“.
-Allgemeine Regeln: siehe `..\CLAUDE.md` (E:\bullworks-at).
+Allgemeine Regeln: siehe `..\..\CLAUDE.md` (E:\bullworks-at).
 
 ## Aufbau
 
 - **`src/` → BullDeckHost.exe** (läuft im Hintergrund): Gerät, Seiten/Tasten, Plugin-Host, Schnittstelle für die Oberfläche auf `http://127.0.0.1:28196/`.
   - `WinHid.cs`, `Deck.cs`, `Protocol.cs` – USB-HID zum Deck (MiraBox-Protokoll: Befehle mit Präfix `CRT`, z. B. `DIS` Wecken, `HAN` Display aus, `CONNECT` Heartbeat, `LIG` Helligkeit, `CLE` Bilder löschen, `BAT` Bild, `STP` übernehmen). Gerät 3142:0007, 3×5 Tasten, Pakete 512 Byte, Bilder JPEG.
-  - `DeckApp.cs` – Seiten, Verlauf (Zurück), Tasten, Plugin-Instanzen, Zeichnen; `GuiApi.cs` – HTTP-Schnittstelle der Oberfläche; `Config.cs` – `config.json`.
+  - `DeckApp.cs` – Decks, Seiten, Verlauf (Zurück), Tasten, Plugin-Instanzen, Zeichnen. Jedes Deck hat einen `DeckView` (aktuelle Seite, Verlauf, gezeichnete Tasten); `Main` ist das fifine-Deck, nur dessen Bilder gehen ans Gerät. Methoden wie `KeySpec`, `Look`, `RenderKeys`, `ShowPage`, `Back`, `Press` bekommen den `DeckView`. Plugins: fifine-Deck als Gerät `bulldeck-device`, andere als `bulldeck-<kennung>`.
+  - `GuiApi.cs` – HTTP-Schnittstelle der Oberfläche; jede Anfrage nennt das Deck (`deck` im Body bzw. `?deck=`, fehlt es: fifine). Decks anlegen/ändern/löschen: `/api/deck/create|update|delete`.
+  - `Config.cs` – `config.json`; `DeckDef` enthält die Seiten-/Tastenfunktionen eines Decks (`GetKey`, `SetKey`, `SubPagesOf` …), `Config.AddDeck/UpdateDeck/RemoveDeck`.
   - `Render.cs` – Tastenbilder mit GDI+ (P/Invoke), Startbild (rot, „BULL“/„DECK“, Logo).
   - `Plugins.cs` – Stream-Deck-Protokoll (WebSocket), Plugins als `.exe`, Node.js oder HTML (unsichtbares Edge); `PluginPackage.cs` – Import.
   - `StarterPack.cs` – „OpenDeck Starter Pack“-Aktionen eingebaut (Programm starten, Webseite, Eingabe simulieren).
@@ -19,7 +21,7 @@ Allgemeine Regeln: siehe `..\CLAUDE.md` (E:\bullworks-at).
 ## Laufzeit
 
 - `bin\` ist das Programmverzeichnis und **gitignored**: `bin\config.json` (Seiten, Tasten, HA-Zugang – nie ins Repo), `bin\plugins\`, `bin\bulldeck-data\` (Protokolle in `logs\bulldeck.log` und je Plugin, globale Plugin-Einstellungen, Cache).
-- `config.json` wird bei Änderung automatisch neu geladen. Seiten unter `pages`, Tasten nach Position 1–15 (zeilenweise, oben links = 1), Aktionen z. B. `page`, `back`, `hotkey`, `sleep`; Plugin-Tasten mit `plugin.uuid` und `settings`; `start_page`; `disabled_plugins`.
+- `config.json` wird bei Änderung automatisch neu geladen. Decks unter `decks` (vorerst nur `fifine`, Zeilen/Spalten aus `device`), je Deck `pages` und `start_page`; Tasten als `"zeile,spalte"` (`"1,1"` oben links). Intern (DeckApp, GUI, Plugins) wird weiter mit Positionen 1 … Zeilen×Spalten gerechnet, `Config` rechnet um. Altes Format (`pages` direkt, Tasten `"1"`–`"15"`) wird beim Laden umgestellt, vorher Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json`. Plan für weitere Decks: `PLAN-Multi-Deck.md`. Aktionen z. B. `page`, `back`, `hotkey`, `sleep`; Plugin-Tasten mit `plugin.uuid` und `settings`; `disabled_plugins`.
 - Wird eine Taste mit Untermenü gelöscht, fragt die Oberfläche nach und löscht die Untermenüs mit (Startseite und anderweitig verlinkte Seiten bleiben).
 
 ## Wichtig zum Gerät

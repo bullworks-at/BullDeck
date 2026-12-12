@@ -334,11 +334,12 @@ public sealed class PluginHost : IDisposable
             p.Error = null;          // läuft – frühere Startprobleme sind erledigt
             ws.Tag = p;
             Log.Info($"Plugin verbunden: {p.Name}");
-            Send(p, new JsonObject
-            {
-                ["event"] = "deviceDidConnect", ["device"] = DeviceId,
-                ["deviceInfo"] = DeviceInfo(),
-            });
+            foreach (var (id, name, rows, cols) in Devices)
+                Send(p, new JsonObject
+                {
+                    ["event"] = "deviceDidConnect", ["device"] = id,
+                    ["deviceInfo"] = DeviceInfo(name, rows, cols),
+                });
             PluginConnected?.Invoke(p);
             string? msg;
             while ((msg = ws.Receive()) != null) Dispatch(p, null, msg);
@@ -356,12 +357,19 @@ public sealed class PluginHost : IDisposable
         }
     }
 
+    /// <summary>Geräte-Kennung des fifine-Decks (bleibt wie bisher, damit Plugins nichts merken).</summary>
     public const string DeviceId = "bulldeck-device";
-    public static int Rows = 3, Cols = 5;
-    public static JsonObject DeviceInfo() => new()
+
+    /// <summary>Geräte-Kennung eines Decks für die Plugins: fifine wie bisher, andere „bulldeck-&lt;kennung&gt;“.</summary>
+    public static string DeviceIdFor(DeckDef d) => d.Type == DeckDef.Fifine ? DeviceId : "bulldeck-" + d.Id;
+
+    /// <summary>Alle Decks, die den Plugins als Geräte gemeldet werden (Kennung, Name, Zeilen, Spalten).</summary>
+    public static List<(string id, string name, int rows, int cols)> Devices = [(DeviceId, "BullDeck", 3, 5)];
+
+    public static JsonObject DeviceInfo(string name, int rows, int cols) => new()
     {
-        ["name"] = "BullDeck", ["type"] = 0,
-        ["size"] = new JsonObject { ["columns"] = Cols, ["rows"] = Rows },
+        ["name"] = name, ["type"] = 0,
+        ["size"] = new JsonObject { ["columns"] = cols, ["rows"] = rows },
     };
 
     void Dispatch(Plugin? from, string? inspectorContext, string text)
