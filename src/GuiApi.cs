@@ -200,13 +200,20 @@ public sealed partial class DeckApp
     /// <summary>Deck, das die GUI gerade bearbeitet (unbekannt/leer = fifine-Deck).</summary>
     DeckView GuiView(string? id) => View(id) ?? Main;
 
-    /// <summary>Ist das Deck gerade „verbunden“ (fifine: Gerät angesteckt; andere Decks: folgt in Phase 3/4).</summary>
-    bool Connected(DeckDef d) => d.IsFifine && Deck != null;
-
-    static JsonObject DeckJson(DeckDef d) => new()
+    static JsonObject DeckJson(DeckDef d)
     {
-        ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
-    };
+        var o = new JsonObject
+        {
+            ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
+        };
+        if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
+        if (d.Type == DeckDef.Tablet && d.Node["tablet"] is JsonObject t)
+        {
+            o["tablet"] = new JsonObject { ["id"] = (string?)t["id"], ["name"] = (string?)t["name"] };
+            if ((int?)t["w"] is int w && (int?)t["h"] is int h) { o["screenW"] = w; o["screenH"] = h; }
+        }
+        return o;
+    }
 
     JsonObject State(DeckView v)
     {
@@ -270,6 +277,11 @@ public sealed partial class DeckApp
             ["deck"] = DeckJson(def).Also(o => o["connected"] = Connected(def)),
             ["decks"] = new JsonArray(Cfg.Decks.Select(d => (JsonNode)DeckJson(d).Also(o => o["connected"] = Connected(d))).ToArray()),
             ["fifineConnected"] = Deck != null,
+            ["tablets"] = new JsonArray((Tablets?.Tablets() ?? []).Select(t => (JsonNode)new JsonObject
+            {
+                ["id"] = t.id, ["name"] = t.name, ["via"] = t.via, ["w"] = t.w, ["h"] = t.h, ["assigned"] = t.assigned,
+            }).ToArray()),
+            ["adbStatus"] = Tablets?.AdbStatus ?? "",
             ["limits"] = new JsonObject
             {
                 ["minKeySize"] = DeckDef.MinKeySize, ["maxKeySize"] = DeckDef.MaxKeySize, ["maxRowsCols"] = DeckDef.MaxRowsCols,
@@ -379,6 +391,30 @@ public sealed partial class DeckApp
         return null;
     }
 
+    /// <summary>Fenster-Einstellungen aus der Anfrage übernehmen: window {show, topmost, reserve}.</summary>
+    static WindowSettings WindowFromBody(JsonObject body, WindowSettings old)
+    {
+        if (body["window"] is not JsonObject w) return old;
+        bool? B(string k) => w[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+        return old with { Show = B("show") ?? old.Show, Topmost = B("topmost") ?? old.Topmost, Reserve = B("reserve") ?? old.Reserve };
+    }
+
+    /// <summary>
+    /// Tablet zuordnen: body.tablet = Kennung (leer = keines). Ein Tablet gehört höchstens zu einem Deck.
+    /// Name und Bildschirmgröße kommen vom verbundenen Tablet.
+    /// </summary>
+    void AssignTablet(DeckDef d, JsonObject body)
+    {
+        if (body["tablet"] is not JsonValue tv || !tv.TryGetValue<string>(out var tid)) return;
+        tid = tid.Trim();
+        if (tid.Length == 0) { d.Node.Remove("tablet"); return; }
+        foreach (var other in Cfg.Decks.Where(o => o != d && (string?)o.Node["tablet"]?["id"] == tid)) other.Node.Remove("tablet");
+        var t = Tablets?.Tablets().FirstOrDefault(x => x.id == tid);
+        var o = new JsonObject { ["id"] = tid, ["name"] = t?.name ?? (string?)d.Node["tablet"]?["name"] ?? "Tablet" };
+        if (t is { } c) { o["w"] = c.w; o["h"] = c.h; }
+        d.Node["tablet"] = o;
+    }
+
     /// <summary>POST /api/deck/create {name, type: virtual|tablet, rows, cols, keySize}</summary>
     HttpResponse CreateDeck(JsonObject body)
     {
@@ -390,12 +426,16 @@ public sealed partial class DeckApp
         lock (_sync)
         {
             var d = Cfg.AddDeck((string?)body["name"] ?? "", type, rows, cols, size);
+            if (type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, new WindowSettings()).ToJson();
+            if (type == DeckDef.Tablet) AssignTablet(d, body);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
+            UpdateWindows();
             v = _views[d.Id];
             Log.Info($"Deck angelegt: {d.Name} ({d.Id}, {d.Rows}×{d.Cols})");
         }
+        Tablets?.Reassign();
         RenderPage(v);
         lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
     }
@@ -408,12 +448,16 @@ public sealed partial class DeckApp
         lock (_sync)
         {
             var d = Def(v);
+            if (d.Type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, WindowSettings.Parse(d.Node["window"])).ToJson();
+            if (d.Type == DeckDef.Tablet) AssignTablet(d, body);
             Cfg.UpdateDeck(d, (string?)body["name"], rows, cols, size);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
+            UpdateWindows();
             v.Shown.Clear();
         }
+        Tablets?.Reassign();
         RenderPage(v);
         lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
     }
@@ -429,10 +473,12 @@ public sealed partial class DeckApp
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
+            UpdateWindows();
             SyncInstances();
             Log.Info($"Deck gelöscht: {d.Name} ({d.Id})");
-            return HttpResponse.Json(State(Main).ToJsonString());
         }
+        Tablets?.Reassign();
+        lock (_sync) return HttpResponse.Json(State(Main).ToJsonString());
     }
 
     // ------------------------------------------------------------------ Änderungen aus der GUI

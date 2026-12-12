@@ -151,6 +151,52 @@ public static class Render
             var bmp = NewCanvas(size, ParseColor((string?)spec?["bg"], 0xFF000000), out var g);
             try
             {
+                DrawKey(g, spec, size, baseDir, fontScale);
+                return Encode(bmp, d);
+            }
+            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
+        }
+    }
+
+    /// <summary>
+    /// Tastenbild als Pixel (32 Bit BGRA, Zeilen von oben nach unten, <paramref name="size"/>×<paramref name="size"/>)
+    /// – für die Fenster der virtuellen Decks.
+    /// </summary>
+    public static byte[] KeyBgra(JsonObject? spec, int size, string baseDir, float fontScale = 1f)
+    {
+        lock (Lock)
+        {
+            var bmp = NewCanvas(size, ParseColor((string?)spec?["bg"], 0xFF000000), out var g);
+            try
+            {
+                DrawKey(g, spec, size, baseDir, fontScale);
+                GdipFlush(g, 1);
+                var rect = new RectI { W = size, H = size };
+                var data = new BitmapData();
+                Check(GdipBitmapLockBits(bmp, ref rect, 1 /* ImageLockModeRead */, 0x26200A /* 32bppARGB */, ref data), "Pixel lesen");
+                try
+                {
+                    var px = new byte[size * size * 4];
+                    for (int y = 0; y < size; y++)
+                        Marshal.Copy(data.Scan0 + y * data.Stride, px, y * size * 4, size * 4);
+                    return px;
+                }
+                finally { GdipBitmapUnlockBits(bmp, ref data); }
+            }
+            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct RectI { public int X, Y, W, H; }
+    [StructLayout(LayoutKind.Sequential)] struct BitmapData { public int Width, Height, Stride, PixelFormat; public IntPtr Scan0, Reserved; }
+    [DllImport(G)] static extern int GdipBitmapLockBits(IntPtr bmp, ref RectI rect, int flags, int format, ref BitmapData data);
+    [DllImport(G)] static extern int GdipBitmapUnlockBits(IntPtr bmp, ref BitmapData data);
+    [DllImport(G)] static extern int GdipFlush(IntPtr g, int intention);
+
+    /// <summary>Inhalt einer Taste (Icon, Beschriftung) auf eine Zeichenfläche der Größe <paramref name="size"/>.</summary>
+    static void DrawKey(IntPtr g, JsonObject? spec, int size, string baseDir, float fontScale)
+    {
+            {
                 var label = (string?)spec?["label"] ?? "";
                 var icon = (string?)spec?["icon"];
                 // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
@@ -197,10 +243,7 @@ public static class Render
                         DrawText(g, label, fs, fg, rect, hasIcon ? 2 : 1);
                     }
                 }
-                return Encode(bmp, d);
             }
-            finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
-        }
     }
 
     /// <summary>Kalibrierbild: Nummer, gelber Pfeil oben, rote Ecke oben links.</summary>

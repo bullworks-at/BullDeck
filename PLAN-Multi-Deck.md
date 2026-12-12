@@ -38,7 +38,7 @@ Ein ESP32-Deck wird **nicht** gebaut.
 
 - Jedes virtuelle Deck ist ein eigenes Fenster.
 - **Ein Klick auf eine Taste nimmt dem aktiven Programm nicht den Fokus** (`WS_EX_NOACTIVATE`). Das ist wichtig für Tastenkürzel, Teams, Copilot usw.
-- **Andocken:** Das Fenster dockt an den nächstgelegenen Rand an (links, rechts oder oben). Es lässt sich auch frei verschieben.
+- **Andocken:** Das Fenster dockt an den nächstgelegenen Rand an (links, rechts, oben oder unten; unten sitzt es über der Taskleiste). Es lässt sich auch frei verschieben.
 - Pro Deck einstellbar:
   - **Immer sichtbar** ja/nein
   - **Platz reservieren** ja/nein (AppBar). Andere Fenster werden dann nicht über das Deck maximiert.
@@ -82,8 +82,9 @@ Für beide Verbindungsarten gilt **dasselbe Protokoll**.
 
 1. Gemeinsame Grundlage (Config, Zeile/Spalte, Übernahme der bestehenden Konfiguration) – **erledigt 12.12.2026**.
 2. GUI für mehrere Decks – **erledigt 12.12.2026**, zusammen mit der Aufteilung von DeckApp auf mehrere Decks (eigene Seite und Verlauf je Deck).
-3. Virtuelle Decks (Fenster) – ab hier schon nutzbar
-4. Android-App mit USB, danach Bluetooth
+3. Virtuelle Decks (Fenster) – ab hier schon nutzbar – **umgesetzt 12.12.2026** (Griffbalken zum Verschieben, 4 px Abstand, bei „nicht immer sichtbar“ Einklappen am Rand)
+4. Tablet-Verbindung in BullDeck (USB über ADB, Bluetooth RFCOMM, Zuordnung) – **umgesetzt 12.12.2026**. ADB kommt nicht ins Release (Lizenz von Google), sondern wird von `build.bat` bzw. `BullDeck-installieren.bat` auf Nachfrage geladen.
+5. Android-App (Repo `BullDeck-tablet`, USB und Bluetooth) – **umgesetzt 12.12.2026**, noch ungetestet am Tablet
 
 ## Abschluss
 
