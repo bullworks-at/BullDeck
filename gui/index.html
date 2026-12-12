@@ -292,6 +292,8 @@
   <div class="dlg-body">
     <form class="deckform" id="deckForm" novalidate>
       <label for="dName">Name</label><input id="dName" maxlength="60" autocomplete="off">
+      <label for="dCopy" id="dCopyLabel">Kopie von</label>
+      <select id="dCopy"></select>
       <label for="dType" id="dTypeLabel">Typ</label>
       <select id="dType">
         <option value="virtual">Virtuelles Deck (Fenster am Bildschirm)</option>
@@ -861,6 +863,21 @@ async function chooseIcon(pos, spec) {
   inp.click();
 }
 
+/** Kopierte Taste (Deck, Seite, Position) – bleibt bis zum Neuladen der Oberfläche. */
+let clip = null;
+
+async function pasteKey(pos) {
+  const k = keyOf(pos);
+  if (k.kind !== "empty") {
+    const sub = k.spec?.action?.type === "page";
+    if (!confirm(`Sind Sie sicher?\n\nDie Taste wird überschrieben${sub ? ` – das Untermenü „${k.spec.action.page}“ wird dabei gelöscht` : ""}.`)) return;
+  }
+  try {
+    S = await api("/api/key/paste", { pos, from: { deck: clip.deck, page: clip.page, pos: clip.pos } });
+    selected = pos; render();
+  } catch (err) { alert(err.message); }
+}
+
 async function clearKey(pos) {
   const k = keyOf(pos);
   const sub = k?.spec?.action?.type === "page" ? k.spec.action.page : null;
@@ -948,6 +965,15 @@ function openMenu(pos, x, y) {
       icon: p.icon, note: p.running ? null : "läuft nicht",
       sub: p.actions.map(a => mi(a.name, { icon: a.icon, run: set({ plugin: { uuid: a.uuid } }) })),
     }));
+  // Kopieren / Einfügen – auch in ein anderes Deck; Untermenüs werden mitkopiert
+  const sub = k.spec?.action?.type === "page";
+  const copyItems = [];
+  if (k.kind !== "empty")
+    copyItems.push(mi(sub ? "Kopieren (mit Untermenü)" : "Kopieren", { run: () => {
+      clip = { deck: curDeck, page: S.page, pos, name: k.spec?.label || (sub ? k.spec.action.page : "Taste"), sub };
+    } }));
+  if (clip) copyItems.push(mi(`Einfügen: ${clip.name}${clip.sub ? " (mit Untermenü)" : ""}`, { run: () => pasteKey(pos) }));
+  if (copyItems.length) items.push(h("div", { class: "sep" }), ...copyItems);
   if (k.kind !== "empty") items.push(h("div", { class: "sep" }), mi("Taste leeren", { danger: true, run: () => clearKey(pos) }));
   menu.replaceChildren(...items);
   menu.hidden = false;
@@ -997,6 +1023,9 @@ function openDeckDlg(mode) {
   $("#dName").value = d.name;
   $("#dType").value = fifine ? "virtual" : d.type;
   $("#dType").hidden = $("#dTypeLabel").hidden = mode !== "new";
+  $("#dCopy").hidden = $("#dCopyLabel").hidden = mode !== "new";
+  $("#dCopy").replaceChildren(h("option", { value: "" }, "– leeres Deck –"),
+    ...S.decks.map(x => h("option", { value: x.id }, `${x.name} (${x.rows}×${x.cols})`)));
   $("#dRows").value = d.rows; $("#dCols").value = d.cols; $("#dSize").value = d.keySize;
   for (const id of ["#dRows", "#dCols", "#dSize"]) $(id).disabled = fifine;
   $("#dSize").min = S.limits.minKeySize; $("#dSize").max = S.limits.maxKeySize;
@@ -1033,6 +1062,15 @@ function showWinOpts() {
   $("#dReserve").disabled = !$("#dTop").checked;
 }
 $("#dType").addEventListener("change", showWinOpts);
+// Beim Kopieren Raster und Tastengröße des Vorbilds vorschlagen
+$("#dCopy").addEventListener("change", () => {
+  const src = S.decks.find(x => x.id === $("#dCopy").value);
+  if (src) {
+    $("#dRows").value = src.rows; $("#dCols").value = src.cols; $("#dSize").value = src.keySize;
+    if (!$("#dName").value.trim()) $("#dName").value = `${src.name} (Kopie)`;
+  }
+  checkDeckForm();
+});
 $("#dTop").addEventListener("change", showWinOpts);
 for (const id of ["#dRows", "#dCols", "#dSize", "#dType"]) $(id).addEventListener("input", checkDeckForm);
 $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
@@ -1051,7 +1089,7 @@ $("#deckSave").addEventListener("click", async () => {
     tablet: $("#dTablet").value };
   try {
     if (deckDlgMode === "new") {
-      S = await api("/api/deck/create", { ...data, type: $("#dType").value });
+      S = await api("/api/deck/create", { ...data, type: $("#dType").value, copyFrom: $("#dCopy").value });
       setDeck(S.deck.id);
     } else {
       // Spalten verringern blendet Tasten aus – sie bleiben gespeichert und erscheinen wieder, wenn das Raster wächst

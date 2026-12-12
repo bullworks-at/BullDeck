@@ -135,6 +135,7 @@ public sealed partial class DeckApp
                 if ((int?)body["pos"] is int pp) Press(gv, pp);
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(gv, body);
+            case "/api/key/paste": return PasteKey(gv, body);
             case "/api/deck/create": return CreateDeck(body);
             case "/api/deck/update": return UpdateDeck(gv, body);
             case "/api/deck/delete": return DeleteDeck(gv);
@@ -404,6 +405,33 @@ public sealed partial class DeckApp
         return new HttpResponse { ContentType = "text/html; charset=utf-8", Body = Encoding.UTF8.GetBytes(html) };
     }
 
+    /// <summary>
+    /// POST /api/key/paste {deck, pos, from: {deck, page, pos}} – Taste kopieren, auch in ein anderes Deck.
+    /// Öffnet die Taste ein Untermenü, wird es samt weiteren Untermenüs mitkopiert (neue Seitennamen).
+    /// </summary>
+    HttpResponse PasteKey(DeckView v, JsonObject body)
+    {
+        lock (_sync)
+        {
+            var def = Def(v);
+            if ((int?)body["pos"] is not int pos || pos < 1 || pos > def.Keys) return HttpResponse.Text("pos fehlt", 400);
+            if (body["from"] is not JsonObject f || Cfg.FindDeck((string?)f["deck"]) is not { } src
+                || (string?)f["page"] is not { } page || (int?)f["pos"] is not int fpos)
+                return HttpResponse.Text("Quelle fehlt", 400);
+            if (src.GetKey(page, fpos) is not { } key) return HttpResponse.Text("Die kopierte Taste gibt es nicht mehr.", 409);
+            var copy = src.CopyKeyTo(key, def);
+            // Überschriebene Taste: ihre Untermenüs aufräumen wie beim Leeren
+            foreach (var n in def.SubPagesOf(KeySpec(v, pos), v.Page)) def.RemovePage(n);
+            def.SetKey(v.Page, pos, copy);
+            v.CommandOutput.Remove((v.Page, pos));
+            SaveConfig();
+            SyncInstances();
+            RenderKeys(v, [pos], force: true);
+            Log.Info($"Taste kopiert: {src.Id}/{page}/{fpos} → {def.Id}/{v.Page}/{pos}");
+            return HttpResponse.Json(State(v).ToJsonString());
+        }
+    }
+
     // ------------------------------------------------------------------ Decks anlegen/ändern/löschen
 
     static int? IntOf(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i
@@ -453,7 +481,8 @@ public sealed partial class DeckApp
         DeckView v;
         lock (_sync)
         {
-            var d = Cfg.AddDeck((string?)body["name"] ?? "", type, rows, cols, size);
+            var from = Cfg.FindDeck((string?)body["copyFrom"]);
+            var d = Cfg.AddDeck((string?)body["name"] ?? "", type, rows, cols, size, from);
             if (type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, new WindowSettings()).ToJson();
             if (type == DeckDef.Tablet) AssignTablet(d, body);
             SaveConfig();
@@ -461,7 +490,7 @@ public sealed partial class DeckApp
             SyncViews();
             UpdateWindows();
             v = _views[d.Id];
-            Log.Info($"Deck angelegt: {d.Name} ({d.Id}, {d.Rows}×{d.Cols})");
+            Log.Info($"Deck angelegt: {d.Name} ({d.Id}, {d.Rows}×{d.Cols}){(from != null ? $", Kopie von {from.Name}" : "")}");
         }
         Tablets?.Reassign();
         RenderPage(v);
