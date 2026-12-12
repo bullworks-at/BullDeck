@@ -182,6 +182,15 @@
   .dropzone p { margin: 0; color: var(--muted); }
   .dropzone .btn { white-space: nowrap; flex: none; }
   .msg { min-height: 20px; margin: -4px 0 10px; }
+  .offline-note.info { color: var(--muted); }
+  .deckform { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 4px 0 12px; }
+  .deckform label { color: var(--muted); }
+  .deckform input, .deckform select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .deckform input[type=number] { width: 7em; }
+  .deckform .note { grid-column: 1 / -1; color: var(--muted); margin: 0; }
+  .deckform .note.bad { color: var(--danger); }
+  .dlg-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .dlg-actions .danger { margin-left: auto; color: var(--danger); }
   .msg.ok { color: var(--ok); }
   .msg.bad { color: var(--danger); }
   .webpages { margin: 0 0 16px; }
@@ -217,6 +226,9 @@
 <header>
   <a class="brand" id="brandLink" href="https://github.com/bullworks-at/bulldeck" title="BullDeck auf GitHub öffnen">BullDeck</a>
   <div class="crumbs">
+    <label for="deckSel" class="sr">Deck</label>
+    <select id="deckSel" title="Deck wählen oder neues Deck anlegen"></select>
+    <button class="btn" id="deckEdit" title="Name, Zeilen, Spalten und Tastengröße dieses Decks">Deck …</button>
     <button class="btn" id="back" title="Zurück zur vorherigen Seite">Zurück</button>
     <label for="page" class="sr">Seite</label>
     <select id="page" title="Seite / Untermenü öffnen"></select>
@@ -266,6 +278,32 @@
   </div>
 </dialog>
 
+<dialog class="plugins" id="deckDlg" aria-labelledby="deckDlgTitle">
+  <div class="dlg-head">
+    <h2 id="deckDlgTitle">Deck</h2>
+    <button class="btn" id="deckDlgClose">Schließen</button>
+  </div>
+  <div class="dlg-body">
+    <form class="deckform" id="deckForm" novalidate>
+      <label for="dName">Name</label><input id="dName" maxlength="60" autocomplete="off">
+      <label for="dType" id="dTypeLabel">Typ</label>
+      <select id="dType">
+        <option value="virtual">Virtuelles Deck (Fenster am Bildschirm)</option>
+        <option value="tablet">Tablet (Android-App)</option>
+      </select>
+      <label for="dRows">Zeilen</label><input id="dRows" type="number" min="1" step="1">
+      <label for="dCols">Spalten</label><input id="dCols" type="number" min="1" step="1">
+      <label for="dSize">Tastengröße (px)</label><input id="dSize" type="number" step="1">
+      <p class="note" id="dLimit" role="status"></p>
+    </form>
+    <div class="msg" id="deckMsg" role="status"></div>
+    <div class="dlg-actions">
+      <button class="btn primary" id="deckSave">Speichern</button>
+      <button class="btn danger" id="deckDelete">Deck löschen …</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog class="plugins" id="pluginDlg" aria-labelledby="pluginDlgTitle">
   <div class="dlg-head">
     <h2 id="pluginDlgTitle">Plugins</h2>
@@ -303,11 +341,18 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 
 let S = null;              // Zustand vom Host
+// Deck, das gerade bearbeitet wird (bleibt im Browser gespeichert)
+let curDeck = (() => { try { return localStorage.getItem("bulldeck.deck"); } catch { return null; } })() || "fifine";
+function setDeck(id) { curDeck = id; try { localStorage.setItem("bulldeck.deck", id); } catch {} }
+const dq = () => `deck=${encodeURIComponent(curDeck)}`;
 let selected = null;       // gewählte Taste (Position)
 let piContext = null;      // gerade geladene Einstellungsseite
 let ws = null;
 
 async function api(path, body) {
+  // Alle Anfragen beziehen sich auf das gewählte Deck
+  if (body === undefined) path += (path.includes("?") ? "&" : "?") + dq();
+  else if (body && typeof body === "object" && !("deck" in body)) body = { ...body, deck: curDeck };
   const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(await r.text());
   return r.json();
@@ -318,6 +363,7 @@ async function load() {
   // Nach einem Update läuft eine neue Version – dann auch die neue Oberfläche laden
   if (loadedVersion && S.update?.current && S.update.current !== loadedVersion) { location.reload(); return; }
   loadedVersion ??= S.update?.current;
+  if (S.deck.id !== curDeck) setDeck(S.deck.id);     // Deck gibt es nicht mehr
   render();
 }
 
@@ -327,7 +373,12 @@ function keyOf(pos) { return S.keys[pos - 1]; }
 function renderDeck() {
   const grid = $("#grid");
   grid.style.gridTemplateColumns = `repeat(${S.deck.cols}, var(--key))`;
-  if (grid.children.length !== S.keys.length) {
+  // Große Decks verkleinert anzeigen, damit sie neben die Einstellungen passen
+  if (S.deck.cols > 5 || S.deck.rows > 3)
+    grid.style.setProperty("--key", `clamp(36px, min(8.4vw, calc((100vw - 560px) / ${S.deck.cols}), calc((100vh - 280px) / ${S.deck.rows})), 104px)`);
+  else grid.style.removeProperty("--key");
+  if (grid.children.length !== S.keys.length || grid.dataset.deck !== S.deck.id) {
+    grid.dataset.deck = S.deck.id;
     grid.replaceChildren(...S.keys.map(k => {
       const b = h("button", { class: "key", "data-pos": k.pos, role: "gridcell", draggable: "true" }, h("img", { alt: "" }));
       b.addEventListener("click", () => select(k.pos));
@@ -352,7 +403,7 @@ function renderDeck() {
   for (const k of S.keys) {
     const b = grid.children[k.pos - 1];
     const img = b.querySelector("img");
-    const src = `/img/key/${k.pos}?v=${k.version}&p=${encodeURIComponent(S.page)}`;
+    const src = `/img/key/${k.pos}?v=${k.version}&p=${encodeURIComponent(S.page)}&${dq()}`;
     if (img.getAttribute("src") !== src) img.src = src;
     b.classList.toggle("selected", k.pos === selected);
     b.setAttribute("aria-label", `Taste ${k.pos}: ${describe(k)}`);
@@ -405,16 +456,28 @@ $("#updateInstall").addEventListener("click", async () => {
   } catch (e) { setUpdateMsg(e.message, "bad"); $("#updateInstall").disabled = false; }
 });
 
+const TYPE_NAMES = { fifine: "fifine-Deck", virtual: "virtuell", tablet: "Tablet" };
 function renderHeader() {
   renderUpdate();
+  const ds = $("#deckSel");
+  ds.replaceChildren(
+    ...S.decks.map(d => h("option", { value: d.id, selected: d.id === S.deck.id }, `${d.name} (${TYPE_NAMES[d.type] || d.type}, ${d.rows}×${d.cols})`)),
+    h("option", { value: "__new" }, "+ Neues Deck …"));
   const sel = $("#page");
   sel.replaceChildren(...S.pages.map(p => h("option", { value: p, selected: p === S.page }, p === S.startPage ? `${p} (Start)` : p)));
   $("#back").disabled = !S.canBack;
   const st = $("#status");
-  st.replaceChildren(h("span", { class: "dot " + (S.deck.connected ? "on" : "off") }), h("span", {}, S.deck.connected ? "Deck verbunden" : "Deck nicht verbunden"));
+  st.replaceChildren(h("span", { class: "dot " + (S.fifineConnected ? "on" : "off") }), h("span", {}, S.fifineConnected ? "Deck verbunden" : "Deck nicht verbunden"));
+  const fifine = S.deck.type === "fifine";
+  $("#clearDevice").hidden = !fifine;
   const off = $("#offline");
-  off.hidden = S.deck.connected;
-  off.textContent = S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die fifine-App beendet? Du kannst trotzdem alles einrichten.";
+  off.textContent = fifine
+    ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die fifine-App beendet? Du kannst trotzdem alles einrichten.")
+    : S.deck.type === "tablet"
+      ? "Tablet-Deck: Die Tasten kannst du schon belegen. Die Android-App folgt mit einem späteren Update."
+      : "Virtuelles Deck: Die Tasten kannst du schon belegen. Das Fenster am Bildschirm folgt mit dem nächsten Update.";
+  off.classList.toggle("info", !fifine);
+  off.hidden = !off.textContent;
 }
 
 function renderPlugins() {
@@ -493,7 +556,7 @@ async function importPlugins(files) {
   if (!files.length) { setPluginMsg("Bitte eine Datei .streamDeckPlugin oder .zip wählen.", "bad"); return; }
   for (const f of files) {
     setPluginMsg(`Importiere ${f.name} …`);
-    const r = await fetch(`/api/plugin/import?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    const r = await fetch(`/api/plugin/import?name=${encodeURIComponent(f.name)}&${dq()}`, { method: "POST", body: f });
     if (!r.ok) { setPluginMsg(`${f.name}: ${await r.text()}`, "bad"); return; }
     S = await r.json();
     render();
@@ -597,7 +660,7 @@ function renderPanel() {
   }
 
   const iconBox = h("div", { class: "iconbox" + (spec.icon ? "" : " none") });
-  if (spec.icon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1`, alt: "" }));
+  if (spec.icon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1&${dq()}`, alt: "" }));
   else iconBox.append(k.kind === "plugin" ? "vom Plugin" : "kein Icon");
   const pick = h("button", { class: "btn", onclick: () => chooseIcon(pos, spec) }, spec.icon ? "Anderes Icon …" : "Icon wählen …");
   const rm = spec.icon ? h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Entfernen") : null;
@@ -877,6 +940,93 @@ function openMenu(pos, x, y) {
   menu.querySelector(".mi")?.focus();
 }
 
+// ------------------------------------------------------------ Decks
+let deckDlgMode = "edit";      // "edit" oder "new"
+
+/** Größte Bildschirmfläche für ein Deck: virtuell = Bildschirm, auf dem die Oberfläche gerade ist; Tablet = gemeldete Auflösung, sonst 1280×800. */
+function deckScreen(type) {
+  if (type === "tablet") {
+    const w = S.deck.type === "tablet" && deckDlgMode === "edit" && S.deck.screenW, hh = S.deck.screenH;
+    return w ? { w, h: hh, src: "Bildschirm des Tablets" } : { w: 1280, h: 800, src: "Tablet (vorläufig 1280 × 800, bis es sich verbindet)" };
+  }
+  return { w: screen.width, h: screen.height, src: "Bildschirm, auf dem die Oberfläche gerade ist" };
+}
+
+function checkDeckForm() {
+  const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
+  const note = $("#dLimit");
+  if (type === "fifine") { note.className = "note"; note.textContent = "Das fifine-Deck hat fest 3 Zeilen × 5 Spalten."; $("#deckSave").disabled = false; return true; }
+  const L = S.limits;
+  const rows = +$("#dRows").value, cols = +$("#dCols").value, size = +$("#dSize").value;
+  const scr = deckScreen(type);
+  const sizeOk = Number.isInteger(size) && size >= L.minKeySize && size <= L.maxKeySize;
+  const maxCols = sizeOk ? Math.min(L.maxRowsCols, Math.floor(scr.w / size)) : 0;
+  const maxRows = sizeOk ? Math.min(L.maxRowsCols, Math.floor(scr.h / size)) : 0;
+  let err = null;
+  if (!sizeOk) err = `Die Tastengröße muss zwischen ${L.minKeySize} und ${L.maxKeySize} px liegen.`;
+  else if (!Number.isInteger(rows) || rows < 1 || !Number.isInteger(cols) || cols < 1) err = "Zeilen und Spalten müssen ganze Zahlen ab 1 sein.";
+  else if (cols > maxCols || rows > maxRows) err = `Zu groß: Bei ${size} px passen höchstens ${maxCols} Spalten × ${maxRows} Zeilen. Kleinere Tasten erlauben mehr.`;
+  note.className = "note" + (err ? " bad" : "");
+  note.textContent = err ?? `Bei ${size} px passen höchstens ${maxCols} Spalten × ${maxRows} Zeilen (${scr.src}: ${scr.w} × ${scr.h} px).`;
+  $("#deckSave").disabled = !!err;
+  return !err;
+}
+
+function openDeckDlg(mode) {
+  deckDlgMode = mode;
+  const d = mode === "new" ? { name: "", type: "virtual", rows: 3, cols: 5, keySize: S.limits.defaultKeySize } : S.deck;
+  const fifine = d.type === "fifine";
+  $("#deckDlgTitle").textContent = mode === "new" ? "Neues Deck" : `Deck „${d.name}“`;
+  $("#dName").value = d.name;
+  $("#dType").value = fifine ? "virtual" : d.type;
+  $("#dType").hidden = $("#dTypeLabel").hidden = mode !== "new";
+  $("#dRows").value = d.rows; $("#dCols").value = d.cols; $("#dSize").value = d.keySize;
+  for (const id of ["#dRows", "#dCols", "#dSize"]) $(id).disabled = fifine;
+  $("#dSize").min = S.limits.minKeySize; $("#dSize").max = S.limits.maxKeySize;
+  $("#deckDelete").hidden = mode === "new" || fifine;
+  $("#deckSave").textContent = mode === "new" ? "Deck anlegen" : "Speichern";
+  $("#deckMsg").textContent = ""; $("#deckMsg").className = "msg";
+  checkDeckForm();
+  $("#deckDlg").showModal();
+  $("#dName").focus();
+}
+
+for (const id of ["#dRows", "#dCols", "#dSize", "#dType"]) $(id).addEventListener("input", checkDeckForm);
+$("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
+$("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
+$("#deckDlg").addEventListener("close", () => renderHeader());   // Auswahl „Neues Deck“ zurücksetzen
+$("#deckEdit").addEventListener("click", () => openDeckDlg("edit"));
+$("#deckSel").addEventListener("change", async e => {
+  if (e.target.value === "__new") { openDeckDlg("new"); return; }
+  setDeck(e.target.value); selected = null;
+  await load();
+});
+$("#deckSave").addEventListener("click", async () => {
+  if (!checkDeckForm()) return;
+  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value };
+  try {
+    if (deckDlgMode === "new") {
+      S = await api("/api/deck/create", { ...data, type: $("#dType").value });
+      setDeck(S.deck.id);
+    } else {
+      // Spalten verringern blendet Tasten aus – sie bleiben gespeichert und erscheinen wieder, wenn das Raster wächst
+      S = await api("/api/deck/update", data);
+    }
+    selected = null;
+    $("#deckDlg").close();
+    render();
+  } catch (err) { $("#deckMsg").className = "msg bad"; $("#deckMsg").textContent = err.message; }
+});
+$("#deckDelete").addEventListener("click", async () => {
+  if (!confirm(`Sind Sie sicher?\n\nDas Deck „${S.deck.name}“ wird mit allen Seiten und Tasten gelöscht. Das lässt sich nicht rückgängig machen.`)) return;
+  try {
+    S = await api("/api/deck/delete", {});
+    setDeck(S.deck.id); selected = null;
+    $("#deckDlg").close();
+    render();
+  } catch (err) { $("#deckMsg").className = "msg bad"; $("#deckMsg").textContent = err.message; }
+});
+
 // ------------------------------------------------------------ Kopfzeile
 $("#clearDevice").addEventListener("click", async () => {
   try { await api("/api/device/clear", {}); } catch (e) { alert(e.message); }
@@ -907,7 +1057,7 @@ function connect() {
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.event === "rasterize") rasterize(m.id, m.svg);
-    else if (m.event === "page") { if (S && m.page !== S.page) selected = null; reloadSoon(); }
+    else if (m.event === "page") { if (S && (m.deck ?? "fifine") === curDeck && m.page !== S.page) selected = null; reloadSoon(); }
     else reloadSoon();
   };
   ws.onclose = () => {

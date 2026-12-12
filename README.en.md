@@ -16,6 +16,7 @@ BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro dec
 - Plugins can be native programs, Node.js scripts or HTML pages (run in a hidden Microsoft Edge). Property inspectors (plugin settings pages) appear in the editor.
 - Shows the installed version; when a newer release is published on GitHub, *Update* downloads and installs it (settings and plugins are kept).
 - Live updates: deck and editor always show the same page; changes are saved to `config.json` immediately.
+- **Multiple decks:** besides the fifine deck (fixed 3 × 5) you can create *virtual decks* (a window on the screen) and *tablet decks* (Android app), each with its own pages, any number of rows and columns and its own key size (default 64 px). The editor checks that the grid fits the screen it is on. The virtual-deck window and the tablet app will follow in later updates.
 - Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (see `config.example.json`).
 
 Not supported: dials and touch strips (the D6 has none), multi-actions, profile switching by plugins, and OpenDeck device plugins.
@@ -25,6 +26,10 @@ Not supported: dials and touch strips (the D6 has none), multi-actions, profile 
 - Windows 10 or 11
 - .NET 10 runtime or newer (`winget install Microsoft.DotNet.Runtime.10`)
 - Microsoft Edge (for the editor window and for HTML plugins); Node.js only for Node.js plugins
+
+## Install (without building)
+
+Put `BullDeck-installieren.bat` (in this repository and attached to every release) into any folder and double-click it. It creates a `BullDeck` subfolder, downloads the latest release, optionally downloads all BullDeck plugins that have a release on GitHub, offers to install the .NET 10 runtime with winget, optionally creates a desktop shortcut and starts BullDeck. Running it again updates BullDeck and the plugins; `config.json`, icons and plugin settings are kept. The prompts are in German.
 
 ## Build and run
 
@@ -43,6 +48,7 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 - [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
 - [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – master volume, per-app volume, microphone mute and output device switching, with live state on the keys.
 - [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude usage (session and week) in percent with the time until the next reset, via the Claude Code login.
+- [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – hold a key and speak: Windows dictation types wherever the cursor is.
 - [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – keys with icons from your installed Autodesk Fusion, kept across Fusion updates.
 
 ## License and notices
