@@ -300,8 +300,36 @@ public sealed partial class DeckApp
         if (pos < 1 || pos > Def(v).Keys) return HttpResponse.NotFound;
         const int size = 144;
         var d = new DeviceConfig { ImageSize = size };
-        var jpg = Render.KeyJpeg(Look(v, pos), d, _baseDir, fontScale: (float)size / Cfg.Device.ImageSize);
+        var jpg = Render.KeyJpeg(PreviewLook(v, pos), d, _baseDir, fontScale: (float)size / Cfg.Device.ImageSize);
         return HttpResponse.Bytes(jpg, "image/jpeg");
+    }
+
+    /// <summary>
+    /// Aussehen für die Vorschau in der Oberfläche. Blendet ein Plugin eine Taste gerade aus (leeres Bild, kein Text –
+    /// z. B. Teams-Tasten außerhalb einer Besprechung), zeigt die Vorschau das Symbol der Aktion dunkelgrau,
+    /// damit man sieht, dass die Taste belegt ist. Gerät, Fenster und Tablets zeigen die Taste weiter leer.
+    /// </summary>
+    JsonObject? PreviewLook(DeckView v, int pos)
+    {
+        var look = Look(v, pos);
+        if (look == null || KeySpec(v, pos) is not { } raw || raw["plugin"] is not JsonObject || BuiltinAction(raw) != null) return look;
+        if (InstanceAt(v, pos) is not { } inst || inst.Action.Plugin.Disabled) return look;
+        if ((string?)look["label"] is { Length: > 0 }) return look;
+        var icon = (string?)look["icon"];
+        if (!string.IsNullOrEmpty(icon))
+        {
+            var path = Path.IsPathRooted(icon) ? icon : Path.Combine(_baseDir, icon);
+            try { if (!Render.IsBlank(path)) return look; } catch { return look; }
+        }
+        var def = inst.Action.States.Count > 0 ? inst.Action.States[0] : null;
+        var std = UsableIcon((string?)raw["icon"]) ?? Materialize(ResolvePluginImage(inst.Action.Plugin, def?.Image ?? inst.Action.Icon));
+        if (std == null) return look;
+        var stdPath = Path.IsPathRooted(std) ? std : Path.Combine(_baseDir, std);
+        try { if (Render.IsBlank(stdPath)) std = Materialize(ResolvePluginImage(inst.Action.Plugin, inst.Action.Icon)) ?? std; } catch { }
+        var r = (JsonObject)look.DeepClone();
+        r["icon"] = std;
+        r["dim"] = true;
+        return r;
     }
 
     HttpResponse ActionIcon(string? uuid)
