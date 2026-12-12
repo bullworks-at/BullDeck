@@ -53,6 +53,10 @@ public sealed partial class DeckApp
     public Config Cfg { get; private set; }
     public Deck? Deck { get; private set; }
     public PluginHost Plugins { get; }
+    /// <summary>Fenster der virtuellen Decks (nur Windows).</summary>
+    DeckWindows? Windows;
+    /// <summary>Verbindung zu den Tablet-Apps (USB über ADB, Bluetooth).</summary>
+    TabletServer? Tablets;
     public WebServer? Server { get; private set; }
     /// <summary>Zustand des fifine-Decks.</summary>
     public DeckView Main => _views[DeckDef.Fifine];
@@ -101,6 +105,97 @@ public sealed partial class DeckApp
     }
 
     DeckDef Def(DeckView v) => Cfg.FindDeck(v.Id) ?? Cfg.Fifine;
+
+    // ------------------------------------------------------------------ Fenster der virtuellen Decks
+
+    void StartWindows()
+    {
+        if (!DeckWindows.Supported) return;
+        Windows = new DeckWindows(_baseDir, Cfg.Device.ImageSize)
+        {
+            KeyEvent = (id, pos, down) =>
+            {
+                DeckView? v;
+                lock (_sync) v = View(id);
+                if (v != null) Press(v, pos, down: down, up: !down);
+            },
+            Moved = (id, ws) =>
+            {
+                lock (_sync)
+                {
+                    if (Cfg.FindDeck(id) is not { } d) return;
+                    d.Node["window"] = ws.ToJson();
+                    SaveConfig();
+                }
+                NotifyGui(new JsonObject { ["event"] = "decks" });
+            },
+        };
+        UpdateWindows();
+    }
+
+    /// <summary>Fenster an die virtuellen Decks der Konfiguration anpassen (öffnen, ändern, schließen).</summary>
+    void UpdateWindows() =>
+        Windows?.Sync(Cfg.Decks.Where(d => d.Type == DeckDef.Virtual)
+            .Select(d => (d.Id, d.Name, d.Rows, d.Cols, d.KeySize, WindowSettings.Parse(d.Node["window"]))).ToList());
+
+    /// <summary>Ist das Deck „verbunden“: fifine = Gerät angesteckt, virtuell = Fenster offen, Tablet = App verbunden.</summary>
+    bool Connected(DeckDef d) => d.Type switch
+    {
+        DeckDef.Fifine => Deck != null,
+        DeckDef.Virtual => WindowSettings.Parse(d.Node["window"]).Show && Windows != null,
+        DeckDef.Tablet => Tablets?.IsConnected(d.Id) == true,
+        _ => false,
+    };
+
+    // ------------------------------------------------------------------ Tablets
+
+    /// <summary>Kennung des Tablets, das einem Tablet-Deck zugeordnet ist (decks[].tablet.id).</summary>
+    static string? TabletIdOf(DeckDef d) => (string?)d.Node["tablet"]?["id"];
+
+    void StartTablets()
+    {
+        Tablets = new TabletServer(_baseDir, Cfg.Device.ImageSize, _appDir)
+        {
+            DeckFor = tid =>
+            {
+                lock (_sync)
+                    return Cfg.Decks.FirstOrDefault(d => d.Type == DeckDef.Tablet && TabletIdOf(d) == tid) is { } d
+                        ? (d.Id, d.Name, d.Rows, d.Cols) : null;
+            },
+            Hello = (tid, name, w, h) =>
+            {
+                lock (_sync)
+                {
+                    var deck = Cfg.Decks.FirstOrDefault(d => d.Type == DeckDef.Tablet && TabletIdOf(d) == tid);
+                    // Automatisch zuordnen, wenn es genau ein Tablet-Deck ohne Tablet gibt
+                    if (deck == null)
+                    {
+                        var free = Cfg.Decks.Where(d => d.Type == DeckDef.Tablet && TabletIdOf(d) == null).ToList();
+                        if (free.Count == 1)
+                        {
+                            deck = free[0];
+                            Log.Info($"Tablet {name} automatisch dem Deck '{deck.Name}' zugeordnet");
+                        }
+                    }
+                    if (deck == null) return;
+                    deck.Node["tablet"] = new JsonObject { ["id"] = tid, ["name"] = name, ["w"] = w, ["h"] = h };
+                    SaveConfig();
+                }
+            },
+            KeyEvent = (deckId, pos, down) =>
+            {
+                DeckView? v;
+                lock (_sync) v = View(deckId);
+                if (v != null) Press(v, pos, down: down, up: !down);
+            },
+            NeedDeck = deckId =>
+            {
+                lock (_sync) if (View(deckId) is { } v) RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true);
+            },
+            Changed = () => NotifyGui(new JsonObject { ["event"] = "tablets" }),
+        };
+        Tablets.Start();
+    }
     DeckView? View(string? id) => id != null && _views.TryGetValue(id, out var v) ? v : null;
 
     // ------------------------------------------------------------------ Positionen
@@ -464,6 +559,8 @@ public sealed partial class DeckApp
             v.Version[pos] = v.Version.GetValueOrDefault(pos) + 1;
             changed.Add(pos);
             if (device) QueueImage(pos, look);
+            else if (Windows != null && Def(v).Type == DeckDef.Virtual) Windows.SetKey(v.Id, pos, look);
+            else if (Tablets != null && Def(v).Type == DeckDef.Tablet) Tablets.SetKey(v.Id, pos, look);
         }
         if (changed.Count > 0) NotifyGui(new JsonObject { ["event"] = "keys", ["deck"] = v.Id, ["page"] = v.Page, ["changed"] = new JsonArray(changed.Select(p => (JsonNode)p).ToArray()) });
     }
@@ -725,7 +822,9 @@ public sealed partial class DeckApp
                 _actions = new Actions(this, n);
                 UpdatePluginDevices();
                 SyncViews();
+                UpdateWindows();
             }
+            Tablets?.Reassign();
             Log.Info("Konfiguration neu geladen");
             ApplyDisabledPlugins();
             RenderAll();
@@ -817,6 +916,8 @@ public sealed partial class DeckApp
         var disabled = Cfg.DisabledPlugins;
         foreach (var p in Plugins.Plugins) p.Disabled = disabled.Contains(p.Uuid);
         Plugins.StartAll();
+        StartWindows();
+        StartTablets();
         RenderAll();
         Updates.StartPeriodic(() => NotifyGui(new JsonObject { ["event"] = "update" }));
     }
@@ -912,6 +1013,8 @@ public sealed partial class DeckApp
             Plugins.Dispose();
             Server?.Dispose();
             Deck?.Dispose();
+            Windows?.Dispose();     // gibt auch reservierten Platz am Bildschirmrand frei
+            Tablets?.Dispose();
         }
     }
 }

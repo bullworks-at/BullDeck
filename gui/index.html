@@ -84,6 +84,7 @@
   .device {
     background: linear-gradient(180deg, #34383F 0%, var(--body) 22%, var(--body) 100%);
     border: 1px solid var(--body-edge); border-radius: 22px; padding: 22px 26px 26px;
+    width: fit-content; margin: 0 auto;   /* nur so breit wie die Tasten, auch bei schmalen Decks */
     box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 18px 40px -18px rgba(20,22,26,.55), 0 2px 4px rgba(20,22,26,.25);
   }
   .grid { display: grid; gap: 14px; }
@@ -187,8 +188,13 @@
   .deckform label { color: var(--muted); }
   .deckform input, .deckform select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   .deckform input[type=number] { width: 7em; }
+  .deckform input:disabled { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); cursor: not-allowed; }
   .deckform .note { grid-column: 1 / -1; color: var(--muted); margin: 0; }
   .deckform .note.bad { color: var(--danger); }
+  .wopts { grid-column: 1 / -1; display: grid; gap: 6px; }
+  .wopts[hidden] { display: none; }
+  .wopts label { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
+  .wopts input { margin-top: 3px; }
   .dlg-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .dlg-actions .danger { margin-left: auto; color: var(--danger); }
   .msg.ok { color: var(--ok); }
@@ -295,6 +301,15 @@
       <label for="dCols">Spalten</label><input id="dCols" type="number" min="1" step="1">
       <label for="dSize">Tastengröße (px)</label><input id="dSize" type="number" step="1">
       <p class="note" id="dLimit" role="status"></p>
+      <label for="dTablet" id="dTabletLabel">Tablet</label>
+      <select id="dTablet"></select>
+      <p class="note" id="dTabletNote"></p>
+      <div class="wopts" id="dWin">
+        <label><input type="checkbox" id="dShow"> Fenster anzeigen</label>
+        <label><input type="checkbox" id="dTop"> Immer sichtbar (sonst klappt es am Rand ein und öffnet sich, wenn die Maus dorthin fährt)</label>
+        <label><input type="checkbox" id="dReserve"> Platz am Bildschirmrand reservieren (andere Fenster bleiben frei davon)</label>
+        <p class="note">Verschieben am Griffbalken. Beim Loslassen dockt das Deck am nächsten Bildschirmrand an, mit gedrückter Umschalttaste bleibt es frei stehen.</p>
+      </div>
     </form>
     <div class="msg" id="deckMsg" role="status"></div>
     <div class="dlg-actions">
@@ -474,8 +489,10 @@ function renderHeader() {
   off.textContent = fifine
     ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die fifine-App beendet? Du kannst trotzdem alles einrichten.")
     : S.deck.type === "tablet"
-      ? "Tablet-Deck: Die Tasten kannst du schon belegen. Die Android-App folgt mit einem späteren Update."
-      : "Virtuelles Deck: Die Tasten kannst du schon belegen. Das Fenster am Bildschirm folgt mit dem nächsten Update.";
+      ? (S.deck.connected ? "" : S.deck.tablet
+          ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per USB oder Bluetooth verbinden.${S.adbStatus ? " " + S.adbStatus + "." : ""}`
+          : "Diesem Deck ist noch kein Tablet zugeordnet. Unter „Deck …“ zuordnen (die BullDeck-App muss verbunden sein).")
+      : S.deck.connected ? "" : "Virtuelles Deck: Das Fenster ist ausgeblendet. Unter „Deck …“ kannst du es anzeigen.";
   off.classList.toggle("info", !fifine);
   off.hidden = !off.textContent;
 }
@@ -984,6 +1001,10 @@ function openDeckDlg(mode) {
   for (const id of ["#dRows", "#dCols", "#dSize"]) $(id).disabled = fifine;
   $("#dSize").min = S.limits.minKeySize; $("#dSize").max = S.limits.maxKeySize;
   $("#deckDelete").hidden = mode === "new" || fifine;
+  const win = d.window || { show: true, topmost: true, reserve: false };
+  $("#dShow").checked = win.show; $("#dTop").checked = win.topmost; $("#dReserve").checked = win.reserve;
+  fillTablets(d);
+  showWinOpts();
   $("#deckSave").textContent = mode === "new" ? "Deck anlegen" : "Speichern";
   $("#deckMsg").textContent = ""; $("#deckMsg").className = "msg";
   checkDeckForm();
@@ -991,6 +1012,28 @@ function openDeckDlg(mode) {
   $("#dName").focus();
 }
 
+/** Auswahl des Tablets: verbundene Tablets und das bisher zugeordnete. */
+function fillTablets(d) {
+  const cur = d.tablet?.id || "";
+  const list = [...S.tablets];
+  if (cur && !list.some(t => t.id === cur)) list.push({ id: cur, name: d.tablet.name, offline: true });
+  $("#dTablet").replaceChildren(h("option", { value: "" }, "– keines –"),
+    ...list.map(t => h("option", { value: t.id, selected: t.id === cur },
+      `${t.name}${t.offline ? " (nicht verbunden)" : ` (${t.via === "usb" ? "USB" : "Bluetooth"}${t.assigned && t.id !== cur ? ", schon zugeordnet" : ""})`}`)));
+  $("#dTabletNote").textContent = S.tablets.length ? "Ein Tablet erscheint hier, sobald die BullDeck-App darauf läuft und verbunden ist."
+    : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per USB-Kabel (USB-Debugging an) oder Bluetooth (mit dem PC gekoppelt) verbinden.";
+  if (S.adbStatus) $("#dTabletNote").textContent += " " + S.adbStatus + ".";
+}
+
+/** Fenster-Einstellungen nur bei virtuellen Decks. „Platz reservieren“ gilt nur, wenn das Deck immer sichtbar ist. */
+function showWinOpts() {
+  const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
+  $("#dWin").hidden = type !== "virtual";
+  $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = type !== "tablet";
+  $("#dReserve").disabled = !$("#dTop").checked;
+}
+$("#dType").addEventListener("change", showWinOpts);
+$("#dTop").addEventListener("change", showWinOpts);
 for (const id of ["#dRows", "#dCols", "#dSize", "#dType"]) $(id).addEventListener("input", checkDeckForm);
 $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
 $("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
@@ -1003,7 +1046,9 @@ $("#deckSel").addEventListener("change", async e => {
 });
 $("#deckSave").addEventListener("click", async () => {
   if (!checkDeckForm()) return;
-  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value };
+  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value,
+    window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked },
+    tablet: $("#dTablet").value };
   try {
     if (deckDlgMode === "new") {
       S = await api("/api/deck/create", { ...data, type: $("#dType").value });

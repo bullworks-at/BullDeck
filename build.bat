@@ -23,6 +23,14 @@ echo Baue BullDeck.exe (Oberflaeche) ...
 dotnet publish gui-app\BullDeck.csproj -c Release -o bin
 if errorlevel 1 goto fehler
 
+rem ADB fuer Tablets am USB-Kabel: einmalig von Google laden (nur adb.exe und die zwei DLLs, samt Lizenzhinweis).
+rem Kommt nicht ins Repository und nicht ins Release; BullDeck-installieren.bat laedt es bei Bedarf selbst.
+if not exist bin\adb\adb.exe (
+  echo Lade ADB fuer Tablets ...
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $z=Join-Path $env:TEMP 'bulldeck-pt.zip'; $d=Join-Path $env:TEMP 'bulldeck-pt'; Invoke-WebRequest 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $z -UseBasicParsing; Expand-Archive $z $d -Force; New-Item -ItemType Directory -Force 'bin\adb' | Out-Null; foreach ($f in 'adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','NOTICE.txt') { Copy-Item (Join-Path $d ('platform-tools\' + $f)) 'bin\adb\' }; Remove-Item $z, $d -Recurse -Force"
+  if errorlevel 1 echo Hinweis: ADB konnte nicht geladen werden - Tablets dann nur ueber Bluetooth oder ein installiertes ADB.
+)
+
 rem Teams Control ist ein eigenes Repository (github.com/bullworks-at/BullDeck-teams-control).
 rem Liegt es neben diesem Ordner (..\BullDeck-teams-control, frueher ..\teams-control) oder in plugins\teams, wird es gleich mitgebaut.
 set TEAMS=
