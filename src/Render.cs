@@ -188,6 +188,77 @@ public static class Render
     }
 
     [StructLayout(LayoutKind.Sequential)] struct RectI { public int X, Y, W, H; }
+
+    [DllImport(G)] static extern int GdipCreateImageAttributes(out IntPtr attr);
+    [DllImport(G)] static extern int GdipDisposeImageAttributes(IntPtr attr);
+    [DllImport(G)] static extern int GdipSetImageAttributesColorMatrix(IntPtr attr, int type, bool enable, float[] matrix, IntPtr gray, int flags);
+    [DllImport(G)] static extern int GdipDrawImageRectRectI(IntPtr g, IntPtr img, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh, int unit, IntPtr attr, IntPtr cb, IntPtr cbData);
+
+    /// <summary>Bild dunkelgrau zeichnen (Graustufen, abgedunkelt) – für Tasten, die gerade ausgeblendet sind.</summary>
+    static void DrawDimmed(IntPtr g, IntPtr img, int x, int y, int dw, int dh, int w, int h)
+    {
+        const float k = 0.38f;   // Helligkeit
+        float r = 0.299f * k, gg = 0.587f * k, b = 0.114f * k;
+        var m = new float[]
+        {
+            r, r, r, 0, 0,
+            gg, gg, gg, 0, 0,
+            b, b, b, 0, 0,
+            0, 0, 0, 1, 0,
+            0.06f, 0.06f, 0.06f, 0, 1,
+        };
+        GdipCreateImageAttributes(out var attr);
+        try
+        {
+            GdipSetImageAttributesColorMatrix(attr, 0 /* ColorAdjustTypeDefault */, true, m, IntPtr.Zero, 0);
+            GdipDrawImageRectRectI(g, img, x, y, dw, dh, 0, 0, w, h, 2 /* UnitPixel */, attr, IntPtr.Zero, IntPtr.Zero);
+        }
+        finally { GdipDisposeImageAttributes(attr); }
+    }
+
+    static readonly Dictionary<string, bool> BlankCache = new();
+
+    /// <summary>
+    /// Ist das Bild leer (ganz durchsichtig oder fast schwarz)? So blenden Plugins Tasten aus,
+    /// z. B. Teams Control außerhalb einer Besprechung. Ergebnis wird je Datei gemerkt.
+    /// </summary>
+    public static bool IsBlank(string path)
+    {
+        lock (Lock)
+        {
+            if (BlankCache.TryGetValue(path, out var known)) return known;
+            EnsureStarted();
+            bool blank = false;
+            if (File.Exists(path) && GdipCreateBitmapFromFile(path, out var bmp) == 0)
+            {
+                try
+                {
+                    GdipGetImageWidth(bmp, out var w); GdipGetImageHeight(bmp, out var h);
+                    var rect = new RectI { W = (int)w, H = (int)h };
+                    var data = new BitmapData();
+                    if (w > 0 && h > 0 && GdipBitmapLockBits(bmp, ref rect, 1, 0x26200A, ref data) == 0)
+                    {
+                        try
+                        {
+                            blank = true;
+                            var row = new byte[w * 4];
+                            for (int y = 0; y < h && blank; y += Math.Max(1, (int)h / 64))
+                            {
+                                Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, row.Length);
+                                for (int i = 0; i < row.Length; i += 4)
+                                    if (row[i + 3] > 24 && (row[i] > 24 || row[i + 1] > 24 || row[i + 2] > 24)) { blank = false; break; }
+                            }
+                        }
+                        finally { GdipBitmapUnlockBits(bmp, ref data); }
+                    }
+                }
+                finally { GdipDisposeImage(bmp); }
+            }
+            if (BlankCache.Count > 500) BlankCache.Clear();
+            BlankCache[path] = blank;
+            return blank;
+        }
+    }
     [StructLayout(LayoutKind.Sequential)] struct BitmapData { public int Width, Height, Stride, PixelFormat; public IntPtr Scan0, Reserved; }
     [DllImport(G)] static extern int GdipBitmapLockBits(IntPtr bmp, ref RectI rect, int flags, int format, ref BitmapData data);
     [DllImport(G)] static extern int GdipBitmapUnlockBits(IntPtr bmp, ref BitmapData data);
@@ -211,7 +282,9 @@ public static class Render
                         int box = small ? (int)(size * 0.68) : size;
                         double s = Math.Min((double)box / w, (double)box / h);
                         int dw = (int)(w * s), dh = (int)(h * s);
-                        GdipDrawImageRectI(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh);
+                        if (spec?["dim"] is JsonValue dv && dv.TryGetValue<bool>(out var dim) && dim)
+                            DrawDimmed(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh, (int)w, (int)h);
+                        else GdipDrawImageRectI(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh);
                         GdipDisposeImage(ic);
                     }
                     else
