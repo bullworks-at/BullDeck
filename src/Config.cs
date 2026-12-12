@@ -123,6 +123,37 @@ public sealed class DeckDef
         return set.ToList();
     }
 
+    /// <summary>
+    /// Taste samt Untermenüs in ein Deck kopieren (auch dasselbe). Alle Seiten, die von der Taste aus erreichbar sind
+    /// (außer der Startseite), werden unter neuen, eindeutigen Namen in <paramref name="target"/> angelegt; Verweise
+    /// auf diese Seiten zeigen in der Kopie auf die neuen Seiten. Gibt die kopierte Taste zurück.
+    /// </summary>
+    public JsonObject CopyKeyTo(JsonObject key, DeckDef target)
+    {
+        var pages = new List<string>();
+        var todo = new Queue<string>(Config.PageTargets(key));
+        while (todo.Count > 0)
+        {
+            var n = todo.Dequeue();
+            if (n == StartPage || !HasPage(n) || pages.Contains(n)) continue;
+            pages.Add(n);
+            foreach (var (_, k) in KeysOf(n)) foreach (var t in Config.PageTargets(k)) todo.Enqueue(t);
+        }
+        // Erst alle Inhalte kopieren (falls Quelle und Ziel dasselbe Deck sind), dann neue Seiten anlegen
+        var contents = pages.ToDictionary(n => n, n => (JsonObject)KeysOf(n).DeepClone());
+        var map = new Dictionary<string, string>();
+        foreach (var n in pages) map[n] = target.NewPageName(n);
+        foreach (var n in pages)
+        {
+            var keys = contents[n];
+            foreach (var (_, k) in keys) Config.RemapPages(k, map);
+            target.EnsurePage(map[n])["keys"] = keys;
+        }
+        var copy = (JsonObject)key.DeepClone();
+        Config.RemapPages(copy, map);
+        return copy;
+    }
+
     /// <summary>Seite löschen (die Startseite bleibt immer).</summary>
     public bool RemovePage(string name) => name != StartPage && PagesNode.Remove(name);
 
@@ -298,7 +329,8 @@ public sealed class Config
     JsonArray DecksNode => (JsonArray)Root["decks"]!;
 
     /// <summary>Neues Deck (virtuell oder Tablet) anlegen. Die Kennung wird aus dem Namen gebildet.</summary>
-    public DeckDef AddDeck(string name, string type, int rows, int cols, int keySize)
+    /// <param name="copyFrom">Deck, dessen Seiten und Tasten übernommen werden (null = leeres Deck).</param>
+    public DeckDef AddDeck(string name, string type, int rows, int cols, int keySize, DeckDef? copyFrom = null)
     {
         if (type != DeckDef.Virtual && type != DeckDef.Tablet) throw new ArgumentException("Typ muss virtual oder tablet sein");
         name = string.IsNullOrWhiteSpace(name) ? (type == DeckDef.Tablet ? "Tablet" : "Virtuelles Deck") : name.Trim();
@@ -311,7 +343,8 @@ public sealed class Config
         var o = new JsonObject
         {
             ["id"] = id, ["type"] = type, ["name"] = name, ["rows"] = rows, ["cols"] = cols, ["key_size"] = keySize,
-            ["start_page"] = "main", ["pages"] = new JsonObject { ["main"] = new JsonObject { ["keys"] = new JsonObject() } },
+            ["start_page"] = copyFrom?.StartPage ?? "main",
+            ["pages"] = copyFrom?.Node["pages"]?.DeepClone() ?? new JsonObject { ["main"] = new JsonObject { ["keys"] = new JsonObject() } },
         };
         DecksNode.Add(o);
         LoadDecks();
@@ -356,6 +389,21 @@ public sealed class Config
     }
 
     /// <summary>Seiten, die eine Taste als Untermenü öffnet (auch in Aktionslisten).</summary>
+    /// <summary>Seitenverweise einer Taste umbenennen (alt → neu), auch in Mehrfach-Aktionen.</summary>
+    public static void RemapPages(JsonNode? key, IReadOnlyDictionary<string, string> map)
+    {
+        static void Walk(JsonNode? a, IReadOnlyDictionary<string, string> map)
+        {
+            if (a is JsonArray arr) { foreach (var x in arr) Walk(x, map); }
+            else if (a is JsonObject o)
+            {
+                if ((string?)o["type"] == "page" && (string?)o["page"] is { } p && map.TryGetValue(p, out var np)) o["page"] = np;
+                if (o["actions"] is JsonArray inner) Walk(inner, map);
+            }
+        }
+        if (key is JsonObject k) Walk(k["action"], map);
+    }
+
     public static IEnumerable<string> PageTargets(JsonNode? key)
     {
         static IEnumerable<string> Walk(JsonNode? a)

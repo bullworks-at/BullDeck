@@ -101,8 +101,18 @@ try {
     $unpack = Join-Path $Temp 'app'
     Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    # Nur Programmdateien überschreiben – config.json, plugins, icons und bulldeck-data sind nicht im Paket und bleiben
-    Copy-Item -Path (Join-Path $unpack '*') -Destination $Dir -Recurse -Force
+    # Eigene Daten nie überschreiben: config.json, Sicherungen, plugins, icons, bulldeck-data, adb.
+    # Falls ein Paket so etwas doch enthält, wird es übersprungen.
+    $keep = @('config.json', 'plugins', 'icons', 'bulldeck-data', 'adb')
+    $cfg = Join-Path $Dir 'config.json'
+    if (Test-Path $cfg) {
+        Copy-Item $cfg (Join-Path $Dir ('config-sicherung-vor-update-' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '.json'))
+        Info 'Vorhandene Konfiguration bleibt erhalten (Sicherung angelegt).'
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $unpack -Force) {
+        if ($keep -contains $item.Name -or $item.Name -like 'config-sicherung-*') { continue }
+        Copy-Item -LiteralPath $item.FullName -Destination $Dir -Recurse -Force
+    }
     if ($update) { Ok "BullDeck auf $($rel.tag_name) aktualisiert." } else { Ok "BullDeck $($rel.tag_name) installiert." }
 
     # ---------------------------------------------------------------- Plugins
