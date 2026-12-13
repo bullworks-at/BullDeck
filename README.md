@@ -14,6 +14,8 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 | `plugins\com.github.bullworks-at.dictation.sdPlugin\` | Plugin „Dictation“: Taste gedrückt halten und sprechen, das Windows-Diktieren schreibt dort, wo der Cursor steht (eigenes Repository: [bullworks-at/BullDeck-dictation](https://github.com/bullworks-at/BullDeck-dictation)) |
 | `plugins\com.github.bullworks-at.fusionicons.sdPlugin\` | Plugin „Fusion Icons“: Tasten mit Icons aus Autodesk Fusion (eigenes Repository: [bullworks-at/BullDeck-fusion-icons](https://github.com/bullworks-at/BullDeck-fusion-icons)) |
 
+**Ein Hardware-Deck ist nicht nötig:** BullDeck funktioniert auch mit einem alten Android-Gerät (Handy oder Tablet ab Android 9) als Tastenfeld – per USB oder Bluetooth, mit der App [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet). Außerdem kann ein virtuelles Deck als Fenster unter Windows angezeigt werden (frei schwebend oder am Bildschirmrand angedockt). Hardware-Deck, Android-Geräte und virtuelle Decks lassen sich beliebig kombinieren.
+
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
 
 ## Installieren (ohne selbst zu bauen)
