@@ -473,7 +473,7 @@ $("#updateInstall").addEventListener("click", async () => {
   } catch (e) { setUpdateMsg(e.message, "bad"); $("#updateInstall").disabled = false; }
 });
 
-const TYPE_NAMES = { fifine: "fifine-Deck", virtual: "virtuell", tablet: "Tablet" };
+const TYPE_NAMES = { fifine: "Hardware-Deck", virtual: "virtuell", tablet: "Tablet" };
 function renderHeader() {
   renderUpdate();
   const ds = $("#deckSel");
@@ -489,7 +489,7 @@ function renderHeader() {
   $("#clearDevice").hidden = !fifine;
   const off = $("#offline");
   off.textContent = fifine
-    ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die fifine-App beendet? Du kannst trotzdem alles einrichten.")
+    ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die Hersteller-App beendet? Du kannst trotzdem alles einrichten.")
     : S.deck.type === "tablet"
       ? (S.deck.connected ? "" : S.deck.tablet
           ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per USB oder Bluetooth verbinden.${S.adbStatus ? " " + S.adbStatus + "." : ""}`
@@ -998,7 +998,7 @@ function deckScreen(type) {
 function checkDeckForm() {
   const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
   const note = $("#dLimit");
-  if (type === "fifine") { note.className = "note"; note.textContent = "Das fifine-Deck hat fest 3 Zeilen × 5 Spalten."; $("#deckSave").disabled = false; return true; }
+  if (type === "fifine") { note.className = "note"; note.textContent = "Das Hardware-Deck hat fest 3 Zeilen × 5 Spalten."; $("#deckSave").disabled = false; return true; }
   const L = S.limits;
   const rows = +$("#dRows").value, cols = +$("#dCols").value, size = +$("#dSize").value;
   const scr = deckScreen(type);

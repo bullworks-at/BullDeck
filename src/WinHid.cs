@@ -111,7 +111,7 @@ public static class WinHid
             _inLen = i.InputLen; _outLen = i.OutputLen;
             _w = CreateFileW(i.Path, GENERIC_WRITE | GENERIC_READ, FILE_SHARE_RW, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
             if (_w.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(),
-                "Gerät lässt sich nicht öffnen (läuft noch die fifine-App?)");
+                "Gerät lässt sich nicht öffnen (läuft noch die Hersteller-App?)");
             _r = CreateFileW(i.Path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_RW, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
             if (_r.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         }

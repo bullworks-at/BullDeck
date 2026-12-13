@@ -281,7 +281,7 @@ public sealed class Config
         }
         var deck = new JsonObject
         {
-            ["id"] = DeckDef.Fifine, ["type"] = DeckDef.Fifine, ["name"] = "fifine D6",
+            ["id"] = DeckDef.Fifine, ["type"] = DeckDef.Fifine, ["name"] = "Hardware-Deck",
             ["start_page"] = start ?? newPages.Select(p => p.Key).FirstOrDefault() ?? "main",
             ["pages"] = newPages,
         };
@@ -315,7 +315,7 @@ public sealed class Config
         // Es gibt immer genau ein fifine-Deck
         if (Decks.FirstOrDefault(d => d.Type == DeckDef.Fifine) is not { } f)
         {
-            var o = new JsonObject { ["id"] = DeckDef.Fifine, ["type"] = DeckDef.Fifine, ["name"] = "fifine D6", ["pages"] = new JsonObject() };
+            var o = new JsonObject { ["id"] = DeckDef.Fifine, ["type"] = DeckDef.Fifine, ["name"] = "Hardware-Deck", ["pages"] = new JsonObject() };
             arr.Insert(0, o);
             f = new DeckDef { Id = DeckDef.Fifine, Type = DeckDef.Fifine, Node = o, Rows = Device.Rows, Cols = Device.Cols };
             f.StartPage = "main"; f.EnsurePage("main");
