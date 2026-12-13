@@ -450,7 +450,6 @@ public sealed class PluginHost : IDisposable
         ws?.Send(msg.ToJsonString());
     }
 
-    public bool InspectorOpen(string context) { lock (_lock) return _inspectors.ContainsKey(context); }
 
     void BroadcastToInspectors(Plugin p, JsonObject msg)
     {

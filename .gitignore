@@ -8,3 +8,6 @@ plugins-out/
 # Teams Control ist ein eigenes Repository (github.com/bullworks-at/teams-control);
 # lokal liegt es neben diesem Ordner (..\teams-control) oder in plugins/teams und wird von build.bat mitgebaut.
 /plugins/
+
+# Lokale Installation zum Testen (BullDeck-installieren-von-lokal.bat)
+/BullDeck/

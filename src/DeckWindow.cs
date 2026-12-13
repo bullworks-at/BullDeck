@@ -143,14 +143,6 @@ public sealed class DeckWindows : IDisposable
         Post(() => { if (_windows.TryGetValue(deckId, out var w)) w.SetKey(pos, copy); });
     }
 
-    /// <summary>Ist das Fenster dieses Decks offen?</summary>
-    public bool IsOpen(string deckId)
-    {
-        lock (_open) return _open.Contains(deckId);
-    }
-    readonly HashSet<string> _open = [];
-    internal void SetOpen(string id, bool open) { lock (_open) { if (open) _open.Add(id); else _open.Remove(id); } }
-
     internal byte[] RenderKey(JsonObject? look, int size) =>
         Render.KeyBgra(look, size, _baseDir, (float)size / _deviceImageSize);
 
@@ -255,7 +247,6 @@ sealed class DeckWindow
         ByHandle[_hwnd] = this;
         _dpi = (int)W.GetDpiForWindow(_hwnd);
         W.SetTimer(_hwnd, 1, 250, 0);
-        _owner.SetOpen(_id, true);
     }
 
     public void Destroy()
@@ -266,7 +257,6 @@ sealed class DeckWindow
         ByHandle.Remove(_hwnd);
         W.DestroyWindow(_hwnd);
         _hwnd = 0;
-        _owner.SetOpen(_id, false);
     }
 
     public void SetKey(int pos, JsonObject? look)
@@ -673,7 +663,7 @@ static class W
         WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_MOUSEACTIVATE = 0x0021, WM_CAPTURECHANGED = 0x0215,
         WM_DPICHANGED = 0x02E0, WM_DISPLAYCHANGE = 0x007E;
     public const int WS_POPUP = unchecked((int)0x80000000);
-    public const int WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, GWL_EXSTYLE = -20;
+    public const int WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
     public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
     public static readonly nint HWND_TOPMOST = -1, HWND_NOTOPMOST = -2;
 
@@ -728,7 +718,6 @@ static class W
     [DllImport(U)] public static extern nint DefWindowProcW(nint hwnd, uint msg, nint wp, nint lp);
     [DllImport(U)] public static extern nint LoadCursorW(nint inst, int id);
     [DllImport(U)] public static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
-    [DllImport(U)] public static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport(U)] public static extern bool GetWindowRect(nint hwnd, out RECT r);
     [DllImport(U)] public static extern bool GetClientRect(nint hwnd, out RECT r);
     [DllImport(U)] public static extern bool InvalidateRect(nint hwnd, nint rect, bool erase);

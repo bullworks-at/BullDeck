@@ -267,56 +267,54 @@ public static class Render
     /// <summary>Inhalt einer Taste (Icon, Beschriftung) auf eine Zeichenfläche der Größe <paramref name="size"/>.</summary>
     static void DrawKey(IntPtr g, JsonObject? spec, int size, string baseDir, float fontScale)
     {
+        var label = (string?)spec?["label"] ?? "";
+        var icon = (string?)spec?["icon"];
+        // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
+        bool overlay = spec?["title_overlay"] is JsonValue ov && ov.TryGetValue<bool>(out var ovb) && ovb;
+        if (!string.IsNullOrEmpty(icon))
+        {
+            var p = Path.IsPathRooted(icon) ? icon : Path.Combine(baseDir, icon);
+            if (File.Exists(p) && GdipCreateBitmapFromFile(p, out var ic) == 0)
             {
-                var label = (string?)spec?["label"] ?? "";
-                var icon = (string?)spec?["icon"];
-                // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
-                bool overlay = spec?["title_overlay"] is JsonValue ov && ov.TryGetValue<bool>(out var ovb) && ovb;
-                if (!string.IsNullOrEmpty(icon))
-                {
-                    var p = Path.IsPathRooted(icon) ? icon : Path.Combine(baseDir, icon);
-                    if (File.Exists(p) && GdipCreateBitmapFromFile(p, out var ic) == 0)
-                    {
-                        GdipGetImageWidth(ic, out var w); GdipGetImageHeight(ic, out var h);
-                        bool small = label.Length > 0 && !overlay;
-                        int box = small ? (int)(size * 0.68) : size;
-                        double s = Math.Min((double)box / w, (double)box / h);
-                        int dw = (int)(w * s), dh = (int)(h * s);
-                        if (spec?["dim"] is JsonValue dv && dv.TryGetValue<bool>(out var dim) && dim)
-                            DrawDimmed(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh, (int)w, (int)h);
-                        else GdipDrawImageRectI(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh);
-                        GdipDisposeImage(ic);
-                    }
-                    else
-                    {
-                        Log.Warn($"Icon nicht ladbar: {p}");
-                        if (label.Length == 0) label = "?";
-                        icon = null;
-                    }
-                }
-                if (label.Length > 0)
-                {
-                    bool hasIcon = !string.IsNullOrEmpty(icon);
-                    var fg = ParseColor((string?)spec?["fg"], 0xFFFFFFFF);
-                    if (overlay && hasIcon)
-                    {
-                        float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / 6.5f;
-                        fs = FitWidth(g, label, fs, size - 6, size / 11f);
-                        int align = (string?)spec?["title_align"] switch { "top" => 0, "middle" => 1, _ => 2 };
-                        var r = new RectF(2, 2, size - 4, size - 4);
-                        // dunkle Kontur, damit der Titel auf jedem Bild lesbar bleibt
-                        foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1) })
-                            DrawText(g, label, fs, 0xE0000000, new RectF(r.X + dx, r.Y + dy, r.W, r.H), align);
-                        DrawText(g, label, fs, fg, r, align);
-                    }
-                    else
-                    {
-                        float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / (hasIcon ? 7f : 5f);
-                        var rect = hasIcon ? new RectF(0, size * 0.66f, size, size * 0.34f - 2) : new RectF(1, 1, size - 2, size - 2);
-                        DrawText(g, label, fs, fg, rect, hasIcon ? 2 : 1);
-                    }
-                }
+                GdipGetImageWidth(ic, out var w); GdipGetImageHeight(ic, out var h);
+                bool small = label.Length > 0 && !overlay;
+                int box = small ? (int)(size * 0.68) : size;
+                double s = Math.Min((double)box / w, (double)box / h);
+                int dw = (int)(w * s), dh = (int)(h * s);
+                if (spec?["dim"] is JsonValue dv && dv.TryGetValue<bool>(out var dim) && dim)
+                    DrawDimmed(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh, (int)w, (int)h);
+                else GdipDrawImageRectI(g, ic, (size - dw) / 2, small ? 2 : (size - dh) / 2, dw, dh);
+                GdipDisposeImage(ic);
             }
+            else
+            {
+                Log.Warn($"Icon nicht ladbar: {p}");
+                if (label.Length == 0) label = "?";
+                icon = null;
+            }
+        }
+        if (label.Length > 0)
+        {
+            bool hasIcon = !string.IsNullOrEmpty(icon);
+            var fg = ParseColor((string?)spec?["fg"], 0xFFFFFFFF);
+            if (overlay && hasIcon)
+            {
+                float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / 6.5f;
+                fs = FitWidth(g, label, fs, size - 6, size / 11f);
+                int align = (string?)spec?["title_align"] switch { "top" => 0, "middle" => 1, _ => 2 };
+                var r = new RectF(2, 2, size - 4, size - 4);
+                // dunkle Kontur, damit der Titel auf jedem Bild lesbar bleibt
+                foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1) })
+                    DrawText(g, label, fs, 0xE0000000, new RectF(r.X + dx, r.Y + dy, r.W, r.H), align);
+                DrawText(g, label, fs, fg, r, align);
+            }
+            else
+            {
+                float fs = spec?["font_size"] is { } f ? Num(f) * fontScale : size / (hasIcon ? 7f : 5f);
+                var rect = hasIcon ? new RectF(0, size * 0.66f, size, size * 0.34f - 2) : new RectF(1, 1, size - 2, size - 2);
+                DrawText(g, label, fs, fg, rect, hasIcon ? 2 : 1);
+            }
+        }
     }
 
     /// <summary>Kalibrierbild: Nummer, gelber Pfeil oben, rote Ecke oben links.</summary>
