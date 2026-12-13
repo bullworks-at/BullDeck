@@ -40,3 +40,7 @@ Allgemeine Regeln: siehe `..\..\CLAUDE.md` (E:\bullworks-at).
 - Schnelle Prüfung: `dotnet build src\BullDeckHost.csproj` und `dotnet build gui-app\BullDeck.csproj`.
 - Es gibt kein Testprojekt; Oberfläche im Browser über `http://127.0.0.1:28196/` prüfbar, wenn BullDeck läuft.
 - `start.bat` startet `bin\BullDeck.exe` (beendet vorher die fifine-Software). `teams-probe.bat` diagnostiziert Teams Control.
+
+## Sicherheit
+- `LocalPeer.cs`: Verbindungen zu Oberfläche/Plugins (28196) und Tablets (28197) nur von Programmen desselben Windows-Benutzers (Prozess-SID über GetExtendedTcpTable).
+- `WebServer.AllowedHost`: nur Host 127.0.0.1, localhost, [::1] (Schutz gegen DNS-Rebinding).

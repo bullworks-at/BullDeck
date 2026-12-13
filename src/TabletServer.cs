@@ -88,6 +88,8 @@ public sealed class TabletServer : IDisposable
             try
             {
                 var c = await l.AcceptTcpClientAsync(_stop.Token);
+                // USB-Verbindungen kommen über den ADB-Dienst des eigenen Benutzers – andere Benutzer ablehnen
+                if (!LocalPeer.IsOwnUser(c, "Tablets")) { c.Close(); continue; }
                 c.NoDelay = true;
                 StartConn(c.GetStream(), "usb", c);
             }
@@ -207,7 +209,6 @@ public sealed class TabletServer : IDisposable
         List<Conn> all;
         lock (_conns) all = _conns.ToList();
         foreach (var c in all) c.Close();
-        _adb.Dispose();
     }
 
     // ------------------------------------------------------------------ Eine Verbindung
@@ -367,7 +368,7 @@ public sealed class TabletServer : IDisposable
 /// „adb reverse“ ein, damit die App über 127.0.0.1 mit BullDeck spricht.
 /// ADB wird zuerst neben BullDeck gesucht (adb\adb.exe), dann im Android SDK und im PATH.
 /// </summary>
-sealed class AdbBridge(string appDir, int port) : IDisposable
+sealed class AdbBridge(string appDir, int port)
 {
     readonly HashSet<string> _done = [];
     string? _adb;
@@ -435,8 +436,6 @@ sealed class AdbBridge(string appDir, int port) : IDisposable
         if (!p.WaitForExit(8000)) { try { p.Kill(); } catch { } return (false, ""); }
         return (p.ExitCode == 0, o.Result + e.Result);
     }
-
-    public void Dispose() { }
 }
 
 /// <summary>Bluetooth-RFCOMM-Dienst (Windows Sockets, AF_BTH) samt Eintrag im Dienstverzeichnis (SDP).</summary>

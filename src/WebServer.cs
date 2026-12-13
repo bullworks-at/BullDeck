@@ -149,6 +149,20 @@ public sealed class WebServer : IDisposable
     /// Schutz vor fremden Webseiten: Browser schicken bei POST und WebSockets immer ihre Herkunft (Origin) mit.
     /// Erlaubt sind die eigene Oberfläche und Programme ohne Origin (Plugins).
     /// </summary>
+    /// <summary>
+    /// Schutz vor „DNS-Rebinding“: Eine fremde Webseite könnte ihren Namen kurzzeitig auf 127.0.0.1 zeigen lassen
+    /// und dann als „eigene“ Seite Daten lesen. Der Browser schickt dabei aber ihren Namen im Host-Kopf mit.
+    /// Erlaubt: 127.0.0.1, localhost und [::1] (mit oder ohne Port) sowie Anfragen ganz ohne Host (einfache Programme).
+    /// </summary>
+    public static bool AllowedHost(HttpRequest r, int port)
+    {
+        if (!r.Headers.TryGetValue("Host", out var h) || h.Length == 0) return true;
+        h = h.Trim().ToLowerInvariant();
+        foreach (var name in new[] { "127.0.0.1", "localhost", "[::1]" })
+            if (h == name || h == $"{name}:{port}") return true;
+        return false;
+    }
+
     public static bool SameOrigin(HttpRequest r, int port)
     {
         if (!r.Headers.TryGetValue("Origin", out var o) || o.Length == 0 || o == "null") return true;
@@ -184,6 +198,8 @@ public sealed class WebServer : IDisposable
 
     void Handle(TcpClient client)
     {
+        // Nur Programme des eigenen Windows-Benutzers (nicht andere Benutzer am selben PC)
+        if (!LocalPeer.IsOwnUser(client, "Oberfläche/Plugins")) { client.Close(); return; }
         client.NoDelay = true;
         var s = client.GetStream();
         try
@@ -205,6 +221,8 @@ public sealed class WebServer : IDisposable
                     int c = h.IndexOf(':');
                     if (c > 0) req.Headers[h[..c].Trim()] = h[(c + 1)..].Trim();
                 }
+
+                if (!AllowedHost(req, Port)) { Log.Warn($"Anfrage mit fremdem Hostnamen abgelehnt: {req.Headers.GetValueOrDefault("Host")}"); return; }
 
                 if (req.Headers.TryGetValue("Upgrade", out var up) && up.Equals("websocket", StringComparison.OrdinalIgnoreCase))
                 {
