@@ -4,6 +4,8 @@
 
 BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro deck (15 keys, MiraBox "StreamDock" family). It replaces the vendor software and runs **Stream Deck / OpenDeck plugins**.
 
+**No hardware deck required:** BullDeck also works with an old Android phone or tablet (Android 9 or later) as the key pad – over USB or Bluetooth, using the [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet) app. A virtual deck can also be shown as a window on Windows (floating or docked to a screen edge). Hardware deck, Android devices and virtual decks can be combined freely.
+
 | Program | What it does |
 |---|---|
 | `BullDeck.exe` | The editor window. Starts the background host when needed. |
