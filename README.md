@@ -16,6 +16,8 @@ Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programme
 
 **Ein Hardware-Deck ist nicht nötig:** BullDeck funktioniert auch mit einem alten Android-Gerät (Handy oder Tablet ab Android 9) als Tastenfeld – per USB oder Bluetooth, mit der App [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet). Außerdem kann ein virtuelles Deck als Fenster unter Windows angezeigt werden (frei schwebend oder am Bildschirmrand angedockt). Hardware-Deck, Android-Geräte und virtuelle Decks lassen sich beliebig kombinieren.
 
+**Getestet mit:** fifine-Deck (AmpliGame D6), Android 9 und Android 17 sowie Windows 11.
+
 Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
 
 ## Installieren (ohne selbst zu bauen)
@@ -104,7 +106,7 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
   "device": { "rows": 3, "cols": 5, "image_size": 100, "rotate": 180, "brightness": 80, "sleep_after_min": 0 },
   "gui_port": 28196,
   "decks": [ {
-    "id": "fifine", "type": "fifine", "name": "fifine D6",
+    "id": "fifine", "type": "fifine", "name": "Hardware-Deck",
     "start_page": "main",
     "pages": {
       "main": { "keys": {
@@ -117,7 +119,7 @@ Nach einem Teams-Update im Meeting **`teams-probe.bat`** starten. Das Ergebnis s
 }
 ```
 
-Jedes Deck steht unter `decks` mit eigenen Seiten und eigener Startseite. Das fifine-Deck hat immer die Kennung `fifine`; seine Zeilen und Spalten kommen aus `device`. Eine Taste heißt `"zeile,spalte"`, `"1,1"` ist oben links. Eine ältere `config.json` (Seiten direkt unter `pages`, Tasten `"1"` bis `"15"`) stellt BullDeck beim Start automatisch um und legt vorher daneben eine Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json` ab. Eine Taste hat entweder `action` (eingebaut) oder `plugin`. Das Aussehen steuern `label`, `icon`, `bg`, `fg` und `font_size`; bei Plugin-Tasten haben eigene Werte Vorrang vor denen des Plugins.
+Jedes Deck steht unter `decks` mit eigenen Seiten und eigener Startseite. Das Hardware-Deck hat immer die Kennung `fifine`; seine Zeilen und Spalten kommen aus `device`. Eine Taste heißt `"zeile,spalte"`, `"1,1"` ist oben links. Eine ältere `config.json` (Seiten direkt unter `pages`, Tasten `"1"` bis `"15"`) stellt BullDeck beim Start automatisch um und legt vorher daneben eine Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json` ab. Eine Taste hat entweder `action` (eingebaut) oder `plugin`. Das Aussehen steuern `label`, `icon`, `bg`, `fg` und `font_size`; bei Plugin-Tasten haben eigene Werte Vorrang vor denen des Plugins.
 
 **Wie in OpenDeck:** „Programm/Befehl starten“, „Webseite öffnen“ und „Eingabe simulieren“ werden genau wie in OpenDeck gespeichert (UUID und Einstellungen des „OpenDeck Starter Pack“). BullDeck führt sie selbst aus, ein Plugin ist nicht nötig:
 

@@ -74,7 +74,7 @@ static class Program
     static void List(bool all)
     {
         var devs = WinHid.Enumerate().Where(d => all || Deck.LooksLikeDeck(d)).ToList();
-        if (devs.Count == 0) Console.WriteLine("Nichts gefunden. Ist das Deck angesteckt und die fifine-App beendet?");
+        if (devs.Count == 0) Console.WriteLine("Nichts gefunden. Ist das Deck angesteckt und die Hersteller-App beendet?");
         foreach (var d in devs)
             Console.WriteLine($"{d.Vid:x4}:{d.Pid:x4}  usage_page=0x{d.UsagePage:x4}  out={d.OutputLen,4}  " +
                               $"\"{d.Manufacturer} {d.Product}\"\n    {d.Path}");

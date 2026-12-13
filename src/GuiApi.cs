@@ -102,7 +102,7 @@ public sealed partial class DeckApp
         if (p == "/api/update") return HttpResponse.Json(Updates.ToJson().ToJsonString());
         if (p == "/api/ping") return HttpResponse.Json(new JsonObject { ["app"] = "BullDeck", ["version"] = Updater.CurrentVersion, ["port"] = Server?.Port }.ToJsonString());
         if (p == "/api/state") { lock (_sync) return HttpResponse.Json(State(GuiView(r.Q("deck"))).ToJsonString()); }
-        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) { lock (_sync) return Preview(GuiView(r.Q("deck")), kp); }
+        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) return Preview(r.Q("deck"), kp);
         if (p == "/img/action") return ActionIcon(r.Q("uuid"));
         if (p == "/img/plugin") return PluginIcon(r.Q("uuid"));
         if (p.StartsWith("/plugins/"))
@@ -296,12 +296,21 @@ public sealed partial class DeckApp
         };
     }
 
-    HttpResponse Preview(DeckView v, int pos)
+    /// <summary>Vorschaubild einer Taste für die Oberfläche. Gezeichnet wird außerhalb von <c>_sync</c>,
+    /// damit viele Bildanfragen (große Decks) andere Aktionen wie das Verschieben nicht aufhalten.</summary>
+    HttpResponse Preview(string? deck, int pos)
     {
-        if (pos < 1 || pos > Def(v).Keys) return HttpResponse.NotFound;
+        JsonObject? look; int devSize;
+        lock (_sync)
+        {
+            var v = GuiView(deck);
+            if (pos < 1 || pos > Def(v).Keys) return HttpResponse.NotFound;
+            look = (JsonObject?)PreviewLook(v, pos)?.DeepClone();
+            devSize = Cfg.Device.ImageSize;
+        }
         const int size = 144;
         var d = new DeviceConfig { ImageSize = size };
-        var jpg = Render.KeyJpeg(PreviewLook(v, pos), d, _baseDir, fontScale: (float)size / Cfg.Device.ImageSize);
+        var jpg = Render.KeyJpeg(look, d, _baseDir, fontScale: (float)size / devSize);
         return HttpResponse.Bytes(jpg, "image/jpeg");
     }
 
@@ -525,7 +534,7 @@ public sealed partial class DeckApp
         lock (_sync)
         {
             var d = Def(v);
-            if (d.IsFifine) return HttpResponse.Text("Das fifine-Deck kann nicht gelöscht werden.", 409);
+            if (d.IsFifine) return HttpResponse.Text("Das Hardware-Deck kann nicht gelöscht werden.", 409);
             Cfg.RemoveDeck(d);
             SaveConfig();
             UpdatePluginDevices();
@@ -593,16 +602,23 @@ public sealed partial class DeckApp
     HttpResponse MoveKey(DeckView v, JsonObject body)
     {
         if ((int?)body["from"] is not int from || (int?)body["to"] is not int to) return HttpResponse.Text("from/to fehlt", 400);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         lock (_sync)
         {
+            var tLock = sw.ElapsedMilliseconds;
             var def = Def(v);
             if (from < 1 || to < 1 || from > def.Keys || to > def.Keys) return HttpResponse.Text("from/to ungültig", 400);
             var a = KeySpec(v, from)?.DeepClone() as JsonObject; var b = KeySpec(v, to)?.DeepClone() as JsonObject;
             def.SetKey(v.Page, to, a); def.SetKey(v.Page, from, b);
             SaveConfig();
+            var tSave = sw.ElapsedMilliseconds;
             SyncInstances();
+            var tPlugins = sw.ElapsedMilliseconds;
             RenderKeys(v, [from, to], force: true);
-            return HttpResponse.Json(State(v).ToJsonString());
+            var tRender = sw.ElapsedMilliseconds;
+            var json = State(v).ToJsonString();
+            Log.Info($"Taste verschoben ({v.Id} {from}→{to}): Warten auf Sperre {tLock} ms, Speichern {tSave - tLock} ms, Plugins {tPlugins - tSave} ms, Zeichnen {tRender - tPlugins} ms, Antwort {sw.ElapsedMilliseconds - tRender} ms");
+            return HttpResponse.Json(json);
         }
     }
 
