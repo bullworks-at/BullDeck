@@ -17,12 +17,18 @@ namespace BullDeck;
 ///   {"t":"key","pos":3,"down":true}            Taste gedrückt / losgelassen (pos ab 1, zeilenweise)
 ///   {"t":"need","hash":"…"}                    Bild fehlt im Speicher der App
 ///   {"t":"ping"}
+///   {"t":"apps","list":[{"pkg":"…","name":"…"},…]}   startbare Apps (nach „hello“, für „Android-App starten“)
+///   {"t":"appicon","pkg":"…","data":"&lt;PNG base64&gt;"}  Antwort auf „appicon“ (data leer = kein Symbol)
+///   {"t":"launchFailed","pkg":"…"}              App nicht installiert / nicht startbar
 /// BullDeck → App:
-///   {"t":"deck","assigned":true,"name":"…","rows":3,"cols":5,"keyPx":180}   Raster (bzw. assigned:false = nicht zugeordnet)
+///   {"t":"deck","assigned":true,"name":"…","rows":3,"cols":5,"keyPx":180,"orientation":"landscape"}   Raster (bzw. assigned:false = nicht zugeordnet);
+///                                       orientation: "landscape" | "portrait" | "" (= in der App eingestellt)
 ///   {"t":"standby","reason":"…"}               Verbindung bleibt, aber eine andere (USB) ist aktiv
 ///   {"t":"key","pos":3,"hash":"…"}             Taste zeigt das Bild mit diesem Hash (aus dem Speicher der App)
 ///   {"t":"img","hash":"…","data":"&lt;JPEG base64&gt;"}
 ///   {"t":"pong"}
+///   {"t":"launch","pkg":"…"}                    App auf dem Tablet starten
+///   {"t":"appicon","pkg":"…"}                   Symbol einer App anfordern
 ///
 /// USB: BullDeck richtet mit ADB „adb reverse tcp:28197 tcp:28197“ ein; die App verbindet sich mit 127.0.0.1:28197.
 /// Bluetooth: BullDeck bietet einen RFCOMM-Dienst mit <see cref="ServiceUuid"/> an; das Tablet muss mit dem PC gekoppelt sein.
@@ -37,7 +43,7 @@ public sealed class TabletServer : IDisposable
     /// <summary>Tablet hat sich gemeldet / Verbindung geändert (für Zuordnung und Oberfläche).</summary>
     public Action? Changed;
     /// <summary>Deck-Kennung für ein Tablet (null = nicht zugeordnet). Liefert auch Name, Zeilen, Spalten.</summary>
-    public Func<string, (string deckId, string name, int rows, int cols)?>? DeckFor;
+    public Func<string, (string deckId, string name, int rows, int cols, string orientation)?>? DeckFor;
     /// <summary>Tablet hat sich gemeldet (Kennung, Name, Breite, Höhe) – zum Merken und automatischen Zuordnen.</summary>
     public Action<string, string, int, int>? Hello;
     /// <summary>Taste (Deck, Position, gedrückt).</summary>
@@ -63,6 +69,9 @@ public sealed class TabletServer : IDisposable
     /// <summary>Status von ADB für die Oberfläche (z. B. „Tablet: USB-Debugging bestätigen“).</summary>
     public string AdbStatus => _adb.Status;
 
+    /// <summary>Status des Bluetooth-Dienstes für die Oberfläche (z. B. „Bluetooth bereit (Kanal 4)“).</summary>
+    public string BtStatus { get; private set; } = "";
+
     public void Start()
     {
         try
@@ -76,8 +85,7 @@ public sealed class TabletServer : IDisposable
         _adb.Start(_stop.Token);
         if (OperatingSystem.IsWindows())
         {
-            try { _bt = Bluetooth.Listen(ServiceUuid, "BullDeck"); _ = AcceptBt(_bt); Log.Info("Tablets: Bluetooth-Dienst bereit"); }
-            catch (Exception e) { Log.Info($"Tablets: kein Bluetooth ({e.Message})"); }
+            _ = BluetoothLoop();
         }
     }
 
@@ -98,17 +106,82 @@ public sealed class TabletServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Richtet den Bluetooth-Dienst ein und versucht es alle 10 s erneut, solange das nicht klappt
+    /// (Bluetooth aus, Stick nicht angesteckt …). Fällt der Dienst später weg (Bluetooth ausgeschaltet), beginnt es von vorn.
+    /// </summary>
+    async Task BluetoothLoop()
+    {
+        string lastError = "";
+        while (!_stop.IsCancellationRequested)
+        {
+#if WINDOWS10_0_19041_0_OR_GREATER
+            // Windows-Bluetooth-Schnittstelle (WinRT): Windows trägt den Dienst selbst ins Dienstverzeichnis ein.
+            // Die alte Winsock-Anmeldung (WSASetService) scheiterte mit Fehler 10022.
+            try
+            {
+                using var rt = await BluetoothRt.Listen(ServiceUuid, "BullDeck", (stream, owner) => StartConn(stream, "bt", owner));
+                lastError = "";
+                BtStatus = "Bluetooth bereit";
+                Log.Info($"Tablets: Bluetooth-Dienst bereit ({rt.Info})");
+                await rt.WaitUntilGone(_stop.Token);
+                if (_stop.IsCancellationRequested) return;
+                BtStatus = "Bluetooth getrennt – wird neu eingerichtet";
+                Log.Info("Tablets: Bluetooth ausgeschaltet oder Stick entfernt – richte neu ein");
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e)
+            {
+                BtStatus = "Bluetooth nicht verfügbar: " + e.Message;
+                if (e.Message != lastError) Log.Info($"Tablets: kein Bluetooth ({e.Message}) – versuche es alle 10 s");
+                lastError = e.Message;
+            }
+            try { await Task.Delay(10_000, _stop.Token); } catch (OperationCanceledException) { return; }
+            continue;
+#endif
+#pragma warning disable CS0162 // nur ohne Windows-SDK (z. B. Bauen unter Linux) erreichbar
+            try
+            {
+                var (s, info) = Bluetooth.Listen(ServiceUuid, "BullDeck");
+                _bt = s; lastError = "";
+                BtStatus = "Bluetooth bereit";
+                Log.Info($"Tablets: Bluetooth-Dienst bereit ({info})");
+                await AcceptBt(s);
+                BtStatus = "Bluetooth getrennt – wird neu eingerichtet";
+            }
+            catch (Exception e)
+            {
+                BtStatus = "Bluetooth nicht verfügbar: " + e.Message;
+                if (e.Message != lastError) Log.Info($"Tablets: kein Bluetooth ({e.Message}) – versuche es alle 10 s");
+                lastError = e.Message;
+            }
+            try { _bt?.Dispose(); } catch { }
+            _bt = null;
+            Bluetooth.Unregister();
+            try { await Task.Delay(10_000, _stop.Token); } catch (OperationCanceledException) { return; }
+#pragma warning restore CS0162
+        }
+    }
+
+    /// <summary>Nimmt Verbindungen an, bis der Dienst wegfällt (dann Rückkehr, <see cref="BluetoothLoop"/> richtet ihn neu ein).</summary>
     async Task AcceptBt(Socket s)
     {
+        int errors = 0;
         while (!_stop.IsCancellationRequested)
         {
             try
             {
                 var c = await s.AcceptAsync(_stop.Token);
+                errors = 0;
                 StartConn(new NetworkStream(c, ownsSocket: true), "bt", c);
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception e) { Log.Debug("Tablets (Bluetooth): " + e.Message); await Task.Delay(1000); }
+            catch (Exception e)
+            {
+                Log.Debug("Tablets (Bluetooth): " + e.Message);
+                if (++errors >= 3) { Log.Info($"Tablets: Bluetooth-Dienst weggefallen ({e.Message})"); return; }
+                await Task.Delay(1000);
+            }
         }
     }
 
@@ -136,6 +209,32 @@ public sealed class TabletServer : IDisposable
                 .Select(c => (c.Id!, c.Name, c.Via, c.W, c.H, c.DeckId != null)).ToList();
     }
 
+    Conn? ActiveFor(string deckId)
+    {
+        lock (_conns) return _conns.FirstOrDefault(c => c.Active && c.DeckId == deckId);
+    }
+
+    /// <summary>Startbare Apps des Tablets dieses Decks (leer, wenn keines verbunden ist).</summary>
+    public List<(string pkg, string name)> AppsOf(string deckId) => ActiveFor(deckId)?.Apps.ToList() ?? [];
+
+    /// <summary>App auf dem Tablet dieses Decks starten.</summary>
+    public bool Launch(string deckId, string pkg)
+    {
+        if (ActiveFor(deckId) is not { } c) return false;
+        c.Send(new JsonObject { ["t"] = "launch", ["pkg"] = pkg });
+        return true;
+    }
+
+    /// <summary>Symbol einer App vom Tablet holen (PNG, höchstens 5 s warten).</summary>
+    public byte[]? AppIcon(string deckId, string pkg)
+    {
+        if (ActiveFor(deckId) is not { } c) return null;
+        var tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (c.IconWaits) c.IconWaits[pkg] = tcs;
+        c.Send(new JsonObject { ["t"] = "appicon", ["pkg"] = pkg });
+        return tcs.Task.Wait(5000) ? tcs.Task.Result : null;
+    }
+
     /// <summary>Ist für dieses Deck ein Tablet aktiv verbunden?</summary>
     public bool IsConnected(string deckId)
     {
@@ -155,17 +254,18 @@ public sealed class TabletServer : IDisposable
             foreach (var c in g)
             {
                 bool isActive = c == active;
-                var before = (c.DeckId, c.Rows, c.Cols, c.Active);
+                var before = (c.DeckId, c.Rows, c.Cols, c.Active, c.Orientation);
                 c.Active = isActive;
                 c.DeckId = isActive ? deck?.deckId : null;
                 c.Rows = deck?.rows ?? 0; c.Cols = deck?.cols ?? 0;
-                if (before == (c.DeckId, c.Rows, c.Cols, c.Active) && c.Welcomed) continue;
+                c.Orientation = deck?.orientation ?? "";
+                if (before == (c.DeckId, c.Rows, c.Cols, c.Active, c.Orientation) && c.Welcomed) continue;
                 c.Welcomed = true;
                 c.ResetImages();
                 if (!isActive) c.Send(new JsonObject { ["t"] = "standby", ["reason"] = "Über USB verbunden" });
                 else if (deck is { } d)
                 {
-                    c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = true, ["name"] = d.name, ["rows"] = d.rows, ["cols"] = d.cols, ["keyPx"] = c.KeyPx });
+                    c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = true, ["name"] = d.name, ["rows"] = d.rows, ["cols"] = d.cols, ["keyPx"] = c.KeyPx, ["orientation"] = d.orientation });
                     redraw.Add(d.deckId);
                 }
                 else c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = false, ["name"] = c.Name });
@@ -221,7 +321,10 @@ public sealed class TabletServer : IDisposable
         public int W = 1280, H = 800;
         public string? DeckId;
         public int Rows, Cols;
+        public string Orientation = "";
         public bool Active, Welcomed;
+        public volatile List<(string pkg, string name)> Apps = [];
+        public readonly Dictionary<string, TaskCompletionSource<byte[]?>> IconWaits = new();
         readonly object _writeLock = new();
         readonly HashSet<string> _cache = [];                      // Bilder, die die App schon hat
         readonly Dictionary<string, byte[]> _sent = new();          // zuletzt geschickte Bilder (für „need“)
@@ -289,6 +392,26 @@ public sealed class TabletServer : IDisposable
                     break;
                 case "ping":
                     Send(new JsonObject { ["t"] = "pong" });
+                    break;
+                case "apps":
+                    if (m["list"] is JsonArray list)
+                        Apps = list.OfType<JsonObject>().Take(1000)
+                            .Select(a => ((string?)a["pkg"] ?? "", ((string?)a["name"] ?? "").Trim()))
+                            .Where(a => a.Item1.Length is > 0 and < 200).ToList();
+                    server.Changed?.Invoke();   // Oberfläche: App-Liste aktualisieren
+                    break;
+                case "appicon":
+                {
+                    var pkg = (string?)m["pkg"] ?? "";
+                    byte[]? png = null;
+                    try { if ((string?)m["data"] is { Length: > 0 } d) png = Convert.FromBase64String(d); } catch { }
+                    TaskCompletionSource<byte[]?>? w;
+                    lock (IconWaits) { IconWaits.Remove(pkg, out w); }
+                    w?.TrySetResult(png);
+                    break;
+                }
+                case "launchFailed":
+                    Log.Warn($"Tablet {Name}: App {(string?)m["pkg"]} ist nicht installiert oder lässt sich nicht starten");
                     break;
             }
         }
@@ -474,16 +597,27 @@ static class Bluetooth
         }
     }
 
-    public static Socket Listen(Guid service, string name)
+    [DllImport("ws2_32.dll", SetLastError = true)]
+    static extern int getsockname(IntPtr s, byte[] name, ref int namelen);
+
+    /// <summary>Öffnet einen RFCOMM-Dienst auf einem freien Kanal und trägt ihn ins Dienstverzeichnis ein.</summary>
+    public static (Socket socket, string info) Listen(Guid service, string name)
     {
         var s = new Socket((AddressFamily)AF_BTH, SocketType.Stream, (ProtocolType)BTHPROTO_RFCOMM);
         try
         {
             s.Bind(new BthEndPoint(0, Guid.Empty, 0xFFFFFFFF /* BT_PORT_ANY */));
             s.Listen(4);
-            var local = (BthEndPoint)s.LocalEndPoint!;
-            Register(service, name, local);
-            return s;
+            // Vergebenen Kanal und Funkadresse direkt bei Windows abfragen: .NET liefert hier u. U. noch den
+            // Platzhalter „beliebiger Kanal“, den WSASetService mit Fehler 10022 ablehnt.
+            var sa = new byte[30]; int len = sa.Length;
+            if (getsockname(s.Handle, sa, ref len) != 0)
+                throw new InvalidOperationException($"Kanal nicht ermittelbar (Fehler {Marshal.GetLastWin32Error()})");
+            var addr = BitConverter.ToUInt64(sa, 2);
+            var port = BitConverter.ToUInt32(sa, 26);
+            var info = $"Kanal {port}, Adresse {addr:X12}";
+            Register(service, name, sa, info);
+            return (s, info);
         }
         catch { s.Dispose(); throw; }
     }
@@ -504,25 +638,26 @@ static class Bluetooth
 
     static IntPtr Alloc(int size) { var p = Marshal.AllocHGlobal(size); _allocs.Add(p); return p; }
 
-    static void Register(Guid service, string name, BthEndPoint local)
+    static void Register(Guid service, string name, byte[] sa, string info)
     {
-        var sa = local.Serialize();
         var addr = Alloc(30);
         for (int i = 0; i < 30; i++) Marshal.WriteByte(addr, i, sa[i]);
         var csa = Alloc(Marshal.SizeOf<CSADDR_INFO>());
-        Marshal.StructureToPtr(new CSADDR_INFO { localAddr = addr, localLen = 30, iSocketType = 1 /* SOCK_STREAM */, iProtocol = BTHPROTO_RFCOMM }, csa, false);
+        // Wie im Microsoft-Beispiel (bthcxn): auch RemoteAddr setzen – ohne lehnt WSASetService mit Fehler 10022 ab.
+        Marshal.StructureToPtr(new CSADDR_INFO { localAddr = addr, localLen = 30, remoteAddr = addr, remoteLen = 30,
+            iSocketType = 1 /* SOCK_STREAM */, iProtocol = BTHPROTO_RFCOMM }, csa, false);
         var guid = Alloc(16);
         Marshal.Copy(service.ToByteArray(), 0, guid, 16);
         var nm = Marshal.StringToHGlobalUni(name); _allocs.Add(nm);
         var qs = new WSAQUERYSETW
         {
-            dwSize = Marshal.SizeOf<WSAQUERYSETW>(), lpszServiceInstanceName = nm, lpServiceClassId = guid,
+            dwSize = Marshal.SizeOf<WSAQUERYSETW>(), lpszServiceInstanceName = nm, lpServiceClassId = guid, lpszComment = nm,
             dwNameSpace = NS_BTH, dwNumberOfCsAddrs = 1, lpcsaBuffer = csa,
         };
         var q = Alloc(qs.dwSize);
         Marshal.StructureToPtr(qs, q, false);
         if (WSASetServiceW(q, 0 /* RNRSERVICE_REGISTER */, 0) != 0)
-            throw new InvalidOperationException($"Bluetooth-Dienst nicht eintragbar (Fehler {Marshal.GetLastWin32Error()})");
+            throw new InvalidOperationException($"Bluetooth-Dienst nicht eintragbar (Fehler {Marshal.GetLastWin32Error()}, {info})");
         _registered = q;
     }
 
@@ -533,3 +668,87 @@ static class Bluetooth
         _allocs.Clear();
     }
 }
+
+#if WINDOWS10_0_19041_0_OR_GREATER
+/// <summary>
+/// Bluetooth-RFCOMM-Dienst über die Windows-Schnittstelle <c>RfcommServiceProvider</c>: Windows trägt den Dienst
+/// (UUID + Name) ins Dienstverzeichnis (SDP) ein, damit die App ihn per UUID findet.
+/// </summary>
+sealed class BluetoothRt : IDisposable
+{
+    readonly Windows.Devices.Bluetooth.Rfcomm.RfcommServiceProvider _provider;
+    readonly Windows.Networking.Sockets.StreamSocketListener _listener;
+    readonly Windows.Devices.Radios.Radio? _radio;
+    public string Info { get; }
+
+    BluetoothRt(Windows.Devices.Bluetooth.Rfcomm.RfcommServiceProvider p, Windows.Networking.Sockets.StreamSocketListener l,
+        Windows.Devices.Radios.Radio? radio, string info)
+    { _provider = p; _listener = l; _radio = radio; Info = info; }
+
+    public static async Task<BluetoothRt> Listen(Guid service, string name, Action<Stream, IDisposable> onConnection)
+    {
+        var adapter = await Windows.Devices.Bluetooth.BluetoothAdapter.GetDefaultAsync()
+            ?? throw new InvalidOperationException("kein Bluetooth-Adapter gefunden");
+        var radio = await adapter.GetRadioAsync();
+        if (radio != null && radio.State != Windows.Devices.Radios.RadioState.On)
+            throw new InvalidOperationException("Bluetooth ist ausgeschaltet");
+        var provider = await Windows.Devices.Bluetooth.Rfcomm.RfcommServiceProvider.CreateAsync(
+            Windows.Devices.Bluetooth.Rfcomm.RfcommServiceId.FromUuid(service));
+        var listener = new Windows.Networking.Sockets.StreamSocketListener();
+        listener.ConnectionReceived += (_, e) =>
+        {
+            var sock = e.Socket;
+            try { onConnection(new DuplexStream(sock.InputStream.AsStreamForRead(0), sock.OutputStream.AsStreamForWrite(0), sock), sock); }
+            catch (Exception ex) { Log.Debug("Tablets (Bluetooth): " + ex.Message); sock.Dispose(); }
+        };
+        await listener.BindServiceNameAsync(provider.ServiceId.AsString(),
+            Windows.Networking.Sockets.SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
+        // Dienstname im SDP-Eintrag (Attribut 0x100, Text)
+        var bytes = Encoding.UTF8.GetBytes(name);
+        var w = new Windows.Storage.Streams.DataWriter();
+        w.WriteByte(0x25); w.WriteByte((byte)bytes.Length); w.WriteBytes(bytes);
+        provider.SdpRawAttributes.Add(0x100, w.DetachBuffer());
+        provider.StartAdvertising(listener, true);
+        return new BluetoothRt(provider, listener, radio, $"Adresse {adapter.BluetoothAddress:X12}");
+    }
+
+    /// <summary>Wartet, bis Bluetooth ausgeschaltet wird (bzw. bis zum Beenden).</summary>
+    public async Task WaitUntilGone(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            await Task.Delay(5000, stop).ContinueWith(_ => { });
+            if (_radio != null && _radio.State != Windows.Devices.Radios.RadioState.On) return;
+        }
+    }
+
+    public void Dispose()
+    {
+        try { _provider.StopAdvertising(); } catch { }
+        try { _listener.Dispose(); } catch { }
+    }
+
+    /// <summary>Lesen und Schreiben einer WinRT-Verbindung als ein <see cref="Stream"/> (für <c>TabletServer.Conn</c>).</summary>
+    sealed class DuplexStream(Stream input, Stream output, IDisposable owner) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => input.Read(buffer, offset, count);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => input.ReadAsync(buffer, offset, count, ct);
+        public override void Write(byte[] buffer, int offset, int count) { output.Write(buffer, offset, count); output.Flush(); }
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        { await output.WriteAsync(buffer.AsMemory(offset, count), ct); await output.FlushAsync(ct); }
+        public override void Flush() => output.Flush();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { try { input.Dispose(); } catch { } try { output.Dispose(); } catch { } try { owner.Dispose(); } catch { } }
+            base.Dispose(disposing);
+        }
+    }
+}
+#endif

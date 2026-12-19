@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Unter Windows mit Windows-SDK (für Bluetooth über RfcommServiceProvider); anderswo (Tests unter Linux) ohne -->
+    <TargetFramework Condition="'$(OS)' == 'Windows_NT'">net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(OS)' != 'Windows_NT'">net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -12,7 +14,11 @@
     <RollForward>Major</RollForward>
     <!-- Für Windows: dotnet publish -c Release (siehe README) -->
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
-    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Kein Single-File: nur so wirkt AppHostRelativeDotNet. Die EXE sucht .NET zuerst im Unterordner „dotnet“
+         (legt BullDeck-Setup.exe an, wenn kein .NET 10 installiert ist – ohne Admin-Rechte), sonst das installierte .NET. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
   <ItemGroup>

@@ -21,7 +21,7 @@ public sealed partial class DeckApp
     {
         ["media"] = "Medientaste", ["text"] = "Text tippen", ["run"] = "Programm starten", ["brightness"] = "Helligkeit",
         ["sleep"] = "Display aus/an", ["homeassistant"] = "Home Assistant", ["focus"] = "Fenster nach vorne",
-        ["multi"] = "Mehrere Aktionen", ["delay"] = "Pause",
+        ["multi"] = "Mehrere Aktionen", ["delay"] = "Pause", ["android"] = "Android-App starten",
     };
 
     /// <summary>Webseiten mit Plugins (Plugin-Dialog → „Plugin Webpages“). Nur diese Adressen werden geöffnet.</summary>
@@ -194,6 +194,7 @@ public sealed partial class DeckApp
             }
         }
         if (p == "/api/icon") return SaveIcon(r);
+        if (p == "/api/android/icon") return AndroidIcon(body);
         if (p == "/api/icon/browse") return BrowseIcon();
         return HttpResponse.NotFound;
     }
@@ -208,6 +209,7 @@ public sealed partial class DeckApp
             ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
         };
         if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
+        if (d.Type == DeckDef.Tablet) o["orientation"] = (string?)d.Node["orientation"] ?? "";
         if (d.Type == DeckDef.Tablet && d.Node["tablet"] is JsonObject t)
         {
             o["tablet"] = new JsonObject { ["id"] = (string?)t["id"], ["name"] = (string?)t["name"] };
@@ -264,7 +266,7 @@ public sealed partial class DeckApp
                 ["uuid"] = pl.Uuid, ["name"] = pl.Name, ["category"] = pl.Category, ["running"] = pl.Running, ["error"] = pl.Error,
                 ["disabled"] = pl.Disabled,
                 ["version"] = pl.Version, ["author"] = pl.Author, ["url"] = pl.Url,
-                ["folder"] = Path.GetRelativePath(_appDir, pl.Dir).Replace('\\', '/'),
+                ["folder"] = Path.GetRelativePath(SamePath(Path.GetDirectoryName(pl.Dir.TrimEnd(Path.DirectorySeparatorChar)) ?? "", PluginsDir) ? AppPaths.DataRoot : _appDir, pl.Dir).Replace('\\', '/'),
                 ["keys"] = pl.Actions.Sum(a => usage.GetValueOrDefault(a.Uuid)),
                 ["icon"] = $"/img/plugin?uuid={Uri.EscapeDataString(pl.Uuid)}",
                 ["actions"] = new JsonArray(pl.Actions.Where(a => a.VisibleInList && a.SupportsKeypad).Select(a => (JsonNode)new JsonObject
@@ -283,6 +285,9 @@ public sealed partial class DeckApp
                 ["id"] = t.id, ["name"] = t.name, ["via"] = t.via, ["w"] = t.w, ["h"] = t.h, ["assigned"] = t.assigned,
             }).ToArray()),
             ["adbStatus"] = Tablets?.AdbStatus ?? "",
+            ["androidApps"] = new JsonArray((def.Type == DeckDef.Tablet ? Tablets?.AppsOf(def.Id) ?? [] : [])
+                .Select(a => (JsonNode)new JsonObject { ["pkg"] = a.pkg, ["name"] = a.name }).ToArray()),
+            ["btStatus"] = Tablets?.BtStatus ?? "",
             ["limits"] = new JsonObject
             {
                 ["minKeySize"] = DeckDef.MinKeySize, ["maxKeySize"] = DeckDef.MaxKeySize, ["maxRowsCols"] = DeckDef.MaxRowsCols,
@@ -470,6 +475,11 @@ public sealed partial class DeckApp
     /// </summary>
     void AssignTablet(DeckDef d, JsonObject body)
     {
+        // Ausrichtung am Tablet: "landscape" | "portrait" | "" (= in der App eingestellt)
+        if (body["orientation"] is JsonValue ov && ov.TryGetValue<string>(out var orient))
+        {
+            if (orient is "landscape" or "portrait") d.Node["orientation"] = orient; else d.Node.Remove("orientation");
+        }
         if (body["tablet"] is not JsonValue tv || !tv.TryGetValue<string>(out var tid)) return;
         tid = tid.Trim();
         if (tid.Length == 0) { d.Node.Remove("tablet"); return; }
@@ -682,6 +692,21 @@ public sealed partial class DeckApp
         return HttpResponse.Json(new JsonObject { ["path"] = rel }.ToJsonString());
     }
 
+    /// <summary>Symbol einer Android-App vom Tablet holen und unter icons\android\ speichern (für das Tastenbild).</summary>
+    HttpResponse AndroidIcon(JsonObject body)
+    {
+        var pkg = (string?)body["pkg"] ?? "";
+        if (!Regex.IsMatch(pkg, @"^[A-Za-z0-9_.]{1,200}$")) return HttpResponse.Text("Ungültiger Paketname", 400);
+        string deck;
+        lock (_sync) deck = GuiView((string?)body["deck"]).Id;
+        var png = Tablets?.AppIcon(deck, pkg);
+        if (png is not { Length: > 0 }) return HttpResponse.Json(new JsonObject { ["path"] = null }.ToJsonString());
+        var dir = Path.Combine(_baseDir, "icons", "android");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, pkg + ".png"), png);
+        return HttpResponse.Json(new JsonObject { ["path"] = $"icons/android/{pkg}.png" }.ToJsonString());
+    }
+
     HttpResponse SaveIcon(HttpRequest r)
     {
         if (r.Body.Length == 0) return HttpResponse.Text("leer", 400);
@@ -711,13 +736,14 @@ public sealed partial class DeckApp
         return d;
     }
 
-    string PluginsDir => Path.Combine(_appDir, "plugins");
+    /// <summary>Importierte Plugins kommen in den Datenordner (siehe AppPaths).</summary>
+    static string PluginsDir => AppPaths.PluginsDir;
 
-    /// <summary>Plugin-Ordner gehört zu BullDeck (neben BullDeckHost.exe oder in „plugins“) und darf gelöscht werden.</summary>
+    /// <summary>Plugin-Ordner gehört zu BullDeck (neben BullDeckHost.exe, in dessen „plugins“ oder im „plugins“ des Datenordners) und darf gelöscht werden.</summary>
     bool OwnPluginDir(string dir)
     {
         var parent = Path.GetDirectoryName(Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar));
-        return parent != null && (SamePath(parent, _appDir) || SamePath(parent, PluginsDir));
+        return parent != null && (SamePath(parent, _appDir) || SamePath(parent, AppPaths.AppPluginsDir) || SamePath(parent, PluginsDir));
     }
 
     static bool SamePath(string a, string b) =>

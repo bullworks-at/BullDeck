@@ -11,3 +11,4 @@ plugins-out/
 
 # Lokale Installation zum Testen (BullDeck-installieren-von-lokal.bat)
 /BullDeck/
+installer/Output/

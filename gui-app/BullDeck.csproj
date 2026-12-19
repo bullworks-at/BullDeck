@@ -11,7 +11,11 @@
     <RollForward>Major</RollForward>
     <ApplicationIcon>..\gui\bulldeck.ico</ApplicationIcon>
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
-    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Kein Single-File: nur so wirkt AppHostRelativeDotNet. Die EXE sucht .NET zuerst im Unterordner „dotnet“
+         (legt BullDeck-Setup.exe an, wenn kein .NET 10 installiert ist – ohne Admin-Rechte), sonst das installierte .NET. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
 </Project>

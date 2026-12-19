@@ -56,7 +56,7 @@ public sealed partial class DeckApp
     /// <summary>Fenster der virtuellen Decks (nur Windows).</summary>
     DeckWindows? Windows;
     /// <summary>Verbindung zu den Tablet-Apps (USB über ADB, Bluetooth).</summary>
-    TabletServer? Tablets;
+    internal TabletServer? Tablets;
     public WebServer? Server { get; private set; }
     /// <summary>Zustand des fifine-Decks.</summary>
     public DeckView Main => _views[DeckDef.Fifine];
@@ -154,13 +154,14 @@ public sealed partial class DeckApp
 
     void StartTablets()
     {
+        static string OrientationOf(DeckDef d) => (string?)d.Node["orientation"] is "landscape" or "portrait" ? (string)d.Node["orientation"]! : "";
         Tablets = new TabletServer(_baseDir, Cfg.Device.ImageSize, _appDir)
         {
             DeckFor = tid =>
             {
                 lock (_sync)
                     return Cfg.Decks.FirstOrDefault(d => d.Type == DeckDef.Tablet && TabletIdOf(d) == tid) is { } d
-                        ? (d.Id, d.Name, d.Rows, d.Cols) : null;
+                        ? (d.Id, d.Name, d.Rows, d.Cols, OrientationOf(d)) : null;
             },
             Hello = (tid, name, w, h) =>
             {
@@ -912,7 +913,9 @@ public sealed partial class DeckApp
         Plugins.ContextMessage = OnContextMessage;
         Plugins.InspectorChanged = OnInspectorChanged;
         Plugins.PluginOfContext = PluginOfContext;
-        Plugins.Discover(_appDir, Path.Combine(_appDir, "plugins"));
+        // Plugins neben dem Programm (mitgeliefert/selbst gebaut) und im Datenordner (importiert bzw. vom Setup geladen).
+        // Gibt es eins doppelt, gilt das zuerst gefundene – deshalb der Datenordner zuerst.
+        Plugins.Discover(AppPaths.PluginsDir, _appDir, AppPaths.AppPluginsDir);
         var disabled = Cfg.DisabledPlugins;
         foreach (var p in Plugins.Plugins) p.Disabled = disabled.Contains(p.Uuid);
         Plugins.StartAll();

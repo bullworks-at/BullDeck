@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!-- Versionsnummer von BullDeck (BullDeck.exe und BullDeckHost.exe).
          Beim Build eines GitHub-Releases wird sie aus dem Tag gesetzt (v0.2.0 -> 0.2.0); lokal gebaut gilt dieser Wert. -->
-    <Version>0.1.2</Version>
+    <Version>0.2.0</Version>
     <!-- keine Commit-Kennung an die Versionsnummer anhängen -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

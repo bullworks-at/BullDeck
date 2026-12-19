@@ -306,6 +306,12 @@
       <label for="dTablet" id="dTabletLabel">Tablet</label>
       <select id="dTablet"></select>
       <p class="note" id="dTabletNote"></p>
+      <label for="dOrient" id="dOrientLabel">Ausrichtung</label>
+      <select id="dOrient">
+        <option value="landscape">Querformat</option>
+        <option value="portrait">Hochformat</option>
+        <option value="">in der App einstellen</option>
+      </select>
       <div class="wopts" id="dWin">
         <label><input type="checkbox" id="dShow"> Fenster anzeigen</label>
         <label><input type="checkbox" id="dTop"> Immer sichtbar (sonst klappt es am Rand ein und öffnet sich, wenn die Maus dorthin fährt)</label>
@@ -492,7 +498,7 @@ function renderHeader() {
     ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die Hersteller-App beendet? Du kannst trotzdem alles einrichten.")
     : S.deck.type === "tablet"
       ? (S.deck.connected ? "" : S.deck.tablet
-          ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per USB oder Bluetooth verbinden.${S.adbStatus ? " " + S.adbStatus + "." : ""}`
+          ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per USB oder Bluetooth verbinden.${S.adbStatus ? " " + S.adbStatus + "." : ""}${S.btStatus ? " " + S.btStatus + "." : ""}`
           : "Diesem Deck ist noch kein Tablet zugeordnet. Unter „Deck …“ zuordnen (die BullDeck-App muss verbunden sein).")
       : S.deck.connected ? "" : "Virtuelles Deck: Das Fenster ist ausgeblendet. Unter „Deck …“ kannst du es anzeigen.";
   off.classList.toggle("info", !fifine);
@@ -717,6 +723,25 @@ function renderPanel() {
       h("div", { class: "help" }, "Im Untermenü liegt oben links eine Zurück-Taste. Doppelklick auf diese Taste öffnet es ebenfalls.")));
   } else if (t === "back") {
     pane.append(h("p", { class: "sub" }, "Geht zur vorherigen Seite zurück."));
+  } else if (t === "android") {
+    // App auf dem Tablet starten: Auswahl aus den Apps, die das verbundene Tablet meldet
+    const apps = S.androidApps ?? [];
+    const sel = h("select", {}, h("option", { value: "" }, apps.length ? "– App wählen –" : "– Tablet nicht verbunden –"),
+      ...apps.map(a => h("option", { value: a.pkg }, a.name)));
+    if (spec.action.package && !apps.some(a => a.pkg === spec.action.package))
+      sel.append(h("option", { value: spec.action.package }, (spec.action.name || spec.action.package) + " (nicht gefunden)"));
+    sel.value = spec.action.package ?? "";
+    sel.addEventListener("change", async () => {
+      const a = apps.find(x => x.pkg === sel.value);
+      spec.action.package = sel.value;
+      if (a) {
+        spec.action.name = a.name;
+        if (!spec.label || spec.label === "App" || apps.some(x => x.name === spec.label)) spec.label = a.name;
+        try { const r = await api("/api/android/icon", { pkg: a.pkg }); if (r.path) spec.icon = r.path; } catch { }
+      }
+      save(pos, spec).then(renderPanel);
+    });
+    pane.append(field("App auf dem Tablet", sel, "Die Liste kommt vom verbundenen Tablet. Das Symbol der App wird als Icon übernommen."));
   } else if (t) {
     const code = h("textarea", { class: "code", spellcheck: "false" });
     code.value = JSON.stringify(spec.action, null, 2);
@@ -957,6 +982,8 @@ function openMenu(pos, x, y) {
     } }),
     mi("Zurück", { run: set({ label: "← Zurück", bg: "#333333", action: { type: "back" } }) }),
   ];
+  if (S.deck.type === "tablet")
+    standard.push(mi("Android-App starten", { run: set({ label: "App", action: { type: "android", package: "" } }) }));
   const items = [mi("Standard", { sub: standard })];
   const plugins = S.plugins.filter(p => p.actions.length && !p.disabled);
   if (plugins.length) items.push(h("div", { class: "sep" }));
@@ -989,8 +1016,13 @@ let deckDlgMode = "edit";      // "edit" oder "new"
 /** Größte Bildschirmfläche für ein Deck: virtuell = Bildschirm, auf dem die Oberfläche gerade ist; Tablet = gemeldete Auflösung, sonst 1280×800. */
 function deckScreen(type) {
   if (type === "tablet") {
-    const w = S.deck.type === "tablet" && deckDlgMode === "edit" && S.deck.screenW, hh = S.deck.screenH;
-    return w ? { w, h: hh, src: "Bildschirm des Tablets" } : { w: 1280, h: 800, src: "Tablet (vorläufig 1280 × 800, bis es sich verbindet)" };
+    let w = S.deck.type === "tablet" && deckDlgMode === "edit" && S.deck.screenW, hh = S.deck.screenH;
+    const o = $("#dOrient").value;
+    if (!w) { w = 1280; hh = 800; }
+    // Gewählte Ausrichtung: lange Seite waagrecht (quer) bzw. senkrecht (hoch)
+    if ((o === "landscape" && w < hh) || (o === "portrait" && w > hh)) [w, hh] = [hh, w];
+    return S.deck.type === "tablet" && deckDlgMode === "edit" && S.deck.screenW
+      ? { w, h: hh, src: "Bildschirm des Tablets" } : { w, h: hh, src: `Tablet (vorläufig ${w} × ${hh}, bis es sich verbindet)` };
   }
   return { w: screen.width, h: screen.height, src: "Bildschirm, auf dem die Oberfläche gerade ist" };
 }
@@ -1032,6 +1064,7 @@ function openDeckDlg(mode) {
   $("#deckDelete").hidden = mode === "new" || fifine;
   const win = d.window || { show: true, topmost: true, reserve: false };
   $("#dShow").checked = win.show; $("#dTop").checked = win.topmost; $("#dReserve").checked = win.reserve;
+  $("#dOrient").value = mode === "new" ? "landscape" : (d.orientation ?? "");
   fillTablets(d);
   showWinOpts();
   $("#deckSave").textContent = mode === "new" ? "Deck anlegen" : "Speichern";
@@ -1052,6 +1085,7 @@ function fillTablets(d) {
   $("#dTabletNote").textContent = S.tablets.length ? "Ein Tablet erscheint hier, sobald die BullDeck-App darauf läuft und verbunden ist."
     : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per USB-Kabel (USB-Debugging an) oder Bluetooth (mit dem PC gekoppelt) verbinden.";
   if (S.adbStatus) $("#dTabletNote").textContent += " " + S.adbStatus + ".";
+  if (S.btStatus) $("#dTabletNote").textContent += " " + S.btStatus + ".";
 }
 
 /** Fenster-Einstellungen nur bei virtuellen Decks. „Platz reservieren“ gilt nur, wenn das Deck immer sichtbar ist. */
@@ -1059,6 +1093,7 @@ function showWinOpts() {
   const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
   $("#dWin").hidden = type !== "virtual";
   $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = type !== "tablet";
+  $("#dOrient").hidden = $("#dOrientLabel").hidden = type !== "tablet";
   $("#dReserve").disabled = !$("#dTop").checked;
 }
 $("#dType").addEventListener("change", showWinOpts);
@@ -1072,7 +1107,7 @@ $("#dCopy").addEventListener("change", () => {
   checkDeckForm();
 });
 $("#dTop").addEventListener("change", showWinOpts);
-for (const id of ["#dRows", "#dCols", "#dSize", "#dType"]) $(id).addEventListener("input", checkDeckForm);
+for (const id of ["#dRows", "#dCols", "#dSize", "#dType", "#dOrient"]) $(id).addEventListener("input", checkDeckForm);
 $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
 $("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
 $("#deckDlg").addEventListener("close", () => renderHeader());   // Auswahl „Neues Deck“ zurücksetzen
@@ -1086,7 +1121,7 @@ $("#deckSave").addEventListener("click", async () => {
   if (!checkDeckForm()) return;
   const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value,
     window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked },
-    tablet: $("#dTablet").value };
+    tablet: $("#dTablet").value, orientation: $("#dOrient").value };
   try {
     if (deckDlgMode === "new") {
       S = await api("/api/deck/create", { ...data, type: $("#dType").value, copyFrom: $("#dCopy").value });

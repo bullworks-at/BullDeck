@@ -35,14 +35,32 @@ jobs:
           Get-ChildItem out/BullDeck -Filter *.pdb | Remove-Item
           Compress-Archive -Path out/BullDeck/* -DestinationPath BullDeck-win-x64.zip
 
+      - name: Setup (BullDeck-Setup.exe) bauen
+        shell: pwsh
+        run: |
+          # Inno Setup: auf dem Runner meist schon vorhanden, sonst installieren
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe (Inno Setup) nicht gefunden" }
+          $tag = '${{ github.event.release.tag_name }}'
+          $ver = if ($tag) { $tag.TrimStart('v', 'V') } else { ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version }
+          & $iscc.FullName "/DAppVersion=$ver" installer\BullDeck-Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup ist fehlgeschlagen" }
+          Copy-Item installer\Output\BullDeck-Setup.exe .
+
       - uses: actions/upload-artifact@v4
         with:
           name: BullDeck-win-x64
-          path: BullDeck-win-x64.zip
+          path: |
+            BullDeck-win-x64.zip
+            BullDeck-Setup.exe
 
       - name: Attach to release
         if: github.event_name == 'release'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" BullDeck-win-x64.zip --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" BullDeck-win-x64.zip BullDeck-Setup.exe --clobber

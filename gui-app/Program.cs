@@ -17,7 +17,10 @@ static class Program
     {
         try
         {
+            // Wie BullDeckHost (AppPaths): config.json neben dem Programm (portabel), sonst %LocalAppData%\BullDeck
             var cfg = Path.Combine(dir, "config.json");
+            if (!File.Exists(cfg) && !File.Exists(Path.Combine(dir, "portable.txt")))
+                cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BullDeck", "config.json");
             if (File.Exists(cfg) && JsonNode.Parse(File.ReadAllText(cfg),
                     documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true })?["gui_port"] is { } p)
                 return p.GetValue<int>();

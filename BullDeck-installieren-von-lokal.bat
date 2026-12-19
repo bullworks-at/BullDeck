@@ -45,6 +45,8 @@ if exist "%DST%\beenden.bat" call "%DST%\beenden.bat"
 echo.
 echo Kopiere nach %DST% ...
 if not exist "%DST%" mkdir "%DST%"
+rem Portabel: config.json, Plugins und Daten bleiben in diesem Ordner (nicht in %%LocalAppData%%\BullDeck)
+if not exist "%DST%\portable.txt" (echo BullDeck laeuft portabel: Daten liegen in diesem Ordner.)> "%DST%\portable.txt"
 
 rem Programm (nur die Dateien direkt in bin\, keine eigenen Daten)
 for %%F in (BullDeck.exe BullDeckHost.exe config.example.json) do (

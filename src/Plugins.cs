@@ -259,6 +259,9 @@ public sealed class PluginHost : IDisposable
             if (!File.Exists(code)) { p.Error = $"Startdatei fehlt: {p.CodePath}"; Log.Warn($"{p.Name}: {p.Error}"); return; }
             psi = new ProcessStartInfo(code);
             foreach (var a in args) psi.ArgumentList.Add(a);
+            // .NET-Plugins: hat das Setup eine eigene .NET-Laufzeit in den Programmordner gelegt (kein .NET installiert),
+            // sollen auch die Plugins sie finden.
+            if (AppPaths.PrivateDotnet is { } dn) { psi.Environment["DOTNET_ROOT"] = dn; psi.Environment["DOTNET_ROOT_X64"] = dn; }
         }
         psi.WorkingDirectory = p.Dir;
         psi.UseShellExecute = false;

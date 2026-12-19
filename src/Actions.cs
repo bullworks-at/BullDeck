@@ -44,6 +44,14 @@ public sealed class Actions(DeckApp app, Config cfg)
             case "url": Process.Start(new ProcessStartInfo(S(a, "url")) { UseShellExecute = true }); break;
             case "page": app.ShowPage(view, (string?)a["page"]); break;
             case "back": app.Back(view); break;
+            case "android":
+            {
+                // {"type":"android","package":"com.example","name":"…","deck":"tab2"} – App auf dem Tablet starten
+                var deck = (string?)a["deck"] ?? view.Id;
+                if (app.Tablets?.Launch(deck, S(a, "package")) != true)
+                    Log.Warn($"Android-App {S(a, "package")}: Tablet von Deck '{deck}' ist nicht verbunden");
+                break;
+            }
             case "brightness": app.ChangeBrightness((int?)a["set"], (int?)a["delta"]); break;
             case "sleep": app.ToggleSleep(); break;
             case "delay": await Task.Delay((int?)a["ms"] ?? 100); break;
