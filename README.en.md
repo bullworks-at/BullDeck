@@ -2,6 +2,12 @@
 
 *[Deutsche Version](README.md)*
 
+> ## ⬇️ Install: just download and run [BullDeck-Setup.exe](https://github.com/bullworks-at/bulldeck/releases/latest/download/BullDeck-Setup.exe)
+>
+> That's all. When you run it, the setup fetches the **complete program straight from GitHub** (the latest version, built from this repository) and sets everything up – including the BullDeck plugins you pick from a list, autostart and a desktop shortcut. **No admin rights needed.** If .NET 10 is missing, the setup downloads it as well.
+>
+> **Windows says "Windows protected your PC"?** That is normal for new programs without a purchased code-signing certificate – see the [SmartScreen note](#note-on-windows-smartscreen) below. Click **"More info" → "Run anyway"**.
+
 BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro deck (15 keys, MiraBox "StreamDock" family). It replaces the vendor software and runs **Stream Deck / OpenDeck plugins**.
 
 **No hardware deck required:** BullDeck also works with an old Android phone or tablet (Android 9 or later) as the key pad – over USB or Bluetooth, using the [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet) app. A virtual deck can also be shown as a window on Windows (floating or docked to a screen edge). Hardware deck, Android devices and virtual decks can be combined freely.
@@ -15,12 +21,21 @@ BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro dec
 
 ## Features
 
-- **Editor:** right-click a key to assign an action. *Standard* actions (keyboard shortcut, run a command, open a URL, simulate input, sub-page, back) are always at the top; run command, open URL and simulate input are stored exactly like OpenDeck's built-in Starter Pack actions (same UUIDs and settings), so they work without a plugin; below them every installed plugin lists its actions. Set a label, an icon (PNG, JPG, GIF, BMP, ICO or SVG; the file dialog opens in the `icons` folder next to `config.json`; images from elsewhere are copied to `icons\user`) and a background per key, drag keys to move them, double-click to try them.
+- **Editor:** right-click a key to assign an action. *Standard* actions (keyboard shortcut, run a command, open a URL, simulate input, sub-page, back; on tablet decks also *start Android app*, picked from the apps the connected tablet reports, with its icon) are always at the top; run command, open URL and simulate input are stored exactly like OpenDeck's built-in Starter Pack actions (same UUIDs and settings), so they work without a plugin; below them every installed plugin lists its actions. Set a label, an icon (PNG, JPG, GIF, BMP, ICO or SVG; the file dialog opens in the `icons` folder next to `config.json`; images from elsewhere are copied to `icons\user`) and a background per key, drag keys to move them, double-click to try them.
+- *Simulate input* example (Shift key) – short and long form are equivalent:
+
+  | Short | Long | Meaning |
+  |---|---|---|
+  | `[k(Shift)]` | `[Key(Shift, Click)]` | tap Shift once (press and release) |
+  | `[k(Shift,p)]` | `[Key(Shift, Press)]` | press (hold) Shift |
+  | `[k(Shift,r)]` | `[Key(Shift, Release)]` | release Shift |
+
+  Tap once: `[k(Shift)]` in *on press*, leave *on release* empty. Hold while the key is held: `[k(Shift,p)]` on press, `[k(Shift,r)]` on release. Key names are case-sensitive (`Shift`).
 - **Plugins in the Stream Deck format** (`*.sdPlugin` folders with `manifest.json`), so many existing Stream Deck and OpenDeck plugins work. Import `.streamDeckPlugin` / `.zip` files by dropping them onto the window, update and delete them under *Manage plugins*.
 - Plugins can be native programs, Node.js scripts or HTML pages (run in a hidden Microsoft Edge). Property inspectors (plugin settings pages) appear in the editor.
 - Shows the installed version; when a newer release is published on GitHub, *Update* downloads and installs it (settings and plugins are kept).
 - Live updates: deck and editor always show the same page; changes are saved to `config.json` immediately.
-- **Multiple decks:** besides the hardware deck (fixed 3 × 5) you can create *virtual decks* (a window on the screen) and *tablet decks* (Android app), each with its own pages, any number of rows and columns and its own key size (default 64 px). The editor checks that the grid fits the screen it is on. A new deck can start as a copy of an existing one, and keys can be copied and pasted between decks via the right-click menu (a key that opens a submenu is copied together with all its submenus). Virtual decks are borderless windows that never take the focus; drag them by the grip bar, they dock to the nearest screen edge (hold Shift to leave them floating). Options: show window, always on top (otherwise they collapse to a thin strip and open on mouse-over) and reserve screen space. Tablet decks: an Android tablet (Android 9+) running the BullDeck app connects via USB cable (USB debugging; BullDeck sets up `adb reverse` itself) or Bluetooth (paired); USB wins if both are connected. Assign the tablet under "Deck …".
+- **Multiple decks:** besides the hardware deck (fixed 3 × 5) you can create *virtual decks* (a window on the screen) and *tablet decks* (Android app), each with its own pages, any number of rows and columns and its own key size (default 64 px). The editor checks that the grid fits the screen it is on. A new deck can start as a copy of an existing one, and keys can be copied and pasted between decks via the right-click menu (a key that opens a submenu is copied together with all its submenus). Virtual decks are borderless windows that never take the focus; drag them by the grip bar, they dock to the nearest screen edge (hold Shift to leave them floating). Options: show window, always on top (otherwise they collapse to a thin strip and open on mouse-over) and reserve screen space. Tablet decks: an Android tablet (Android 9+) running the BullDeck app connects via USB cable (USB debugging; BullDeck sets up `adb reverse` itself) or Bluetooth (paired); USB wins if both are connected. Assign the tablet and choose its **orientation** (landscape, portrait or set in the app) under "Deck …"; the display then stays fixed and only follows a 180° turn.
 - Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (see `config.example.json`).
 
 Not supported: dials and touch strips (the D6 has none), multi-actions, profile switching by plugins, and OpenDeck device plugins.
@@ -28,22 +43,43 @@ Not supported: dials and touch strips (the D6 has none), multi-actions, profile 
 ## Requirements
 
 - Windows 10 or 11
-- .NET 10 runtime or newer (`winget install Microsoft.DotNet.Runtime.10`)
+- .NET 10 runtime or newer – the setup downloads it automatically if missing (no admin rights); for building or the portable install: `winget install Microsoft.DotNet.Runtime.10`
 - Microsoft Edge (for the editor window and for HTML plugins); Node.js only for Node.js plugins
 
 ## Install (without building)
 
-Put `BullDeck-installieren.bat` (in this repository and attached to every release) into any folder and double-click it. It creates a `BullDeck` subfolder, downloads the latest release, optionally downloads all BullDeck plugins that have a release on GitHub, offers to install the .NET 10 runtime with winget, optionally creates a desktop shortcut and starts BullDeck. Running it again updates BullDeck and the plugins; `config.json`, icons and plugin settings are kept. The prompts are in German.
+Download and double-click [**BullDeck-Setup.exe**](https://github.com/bullworks-at/bulldeck/releases/latest/download/BullDeck-Setup.exe) (attached to every release; the link always points to the latest one). The setup is a small **web installer** in German and English:
+
+1. It downloads `BullDeck-win-x64.zip` from the latest release and unpacks it to `%LocalAppData%\Programs\BullDeck`.
+2. If the .NET 10 runtime is missing, it downloads it from Microsoft into the `dotnet` subfolder of the program folder – no admin rights, used only by BullDeck and its plugins.
+3. **Pick your plugins:** the setup asks GitHub for all public `BullDeck-…` repositories of bullworks-at whose latest release contains a plugin package and lists them with check boxes (name, description, version; all preselected). The selected ones are downloaded to `%LocalAppData%\BullDeck\plugins`. New plugin repositories show up automatically. Optionally it also enables autostart, creates a desktop shortcut and downloads ADB for tablets over USB.
+4. It adds a Start menu entry and an entry under *Settings → Apps → Installed apps*, closes the fifine software if it is running and starts BullDeck.
+
+Program files live in `%LocalAppData%\Programs\BullDeck`, your data (`config.json`, imported plugins, icons, logs, plugin settings) in `%LocalAppData%\BullDeck`. Run the setup again (or use *Update* in the editor) to update; your settings are kept. Uninstalling asks whether to delete your settings as well.
+
+### Note on Windows SmartScreen
+
+On first run Windows will probably show a blue **"Windows protected your PC"** window ("Unknown publisher"), and your browser may warn that the file "isn't commonly downloaded". SmartScreen does this for every program that is not signed with a purchased code-signing certificate and has few downloads yet – normal for small private projects, not a sign of malware.
+
+- **SmartScreen window:** click **"More info"**, then **"Run anyway"**.
+- **Edge:** in the downloads list, **"…" → "Keep"**, then **"Show more" → "Keep anyway"** if asked.
+- **Chrome:** **"Download anyway"** / **"Keep"** in the downloads list.
+
+Only download the setup from this repository's [releases page](https://github.com/bullworks-at/bulldeck/releases). It is not uploaded by hand but built automatically by GitHub from the code in this repository (`.github/workflows/build.yml`). The setup itself only downloads from `github.com/bullworks-at`, Microsoft (.NET) and, if selected, Google (ADB).
+
+### Alternative: portable
+
+Put `BullDeck-installieren.bat` (in this repository) into any folder and double-click it. It creates a `BullDeck` subfolder containing program **and** data; the .NET 10 runtime must be installed. The prompts are in German. BullDeck runs portable whenever a `config.json` (or an empty `portable.txt`) lies next to `BullDeckHost.exe`; otherwise it uses `%LocalAppData%\BullDeck`.
 
 ## Build and run
 
 1. Install the .NET SDK 10 or newer, e.g. `winget install Microsoft.DotNet.SDK.10`.
-2. Run `build.bat`. The result is in `bin\`.
+2. Run `build.bat`. The result is in `bin\` and runs portable (data, plugins and icons stay in `bin\`).
 3. Start `bin\BullDeck.exe` (or `start.bat`). For autostart, put a shortcut to `bin\BullDeck.exe --background` into `shell:startup`.
 
 Close the vendor software first, otherwise the deck is busy. If the deck is not plugged in, BullDeck keeps retrying; the editor works anyway.
 
-Plugins are loaded from `bin\plugins\` (and from folders next to `BullDeckHost.exe`). Logs are in `bin\bulldeck-data\logs\`.
+Plugins are loaded from `plugins\` in the data folder (`%LocalAppData%\BullDeck\plugins` when installed, `bin\plugins\` when built), from `plugins\` next to `BullDeckHost.exe` and from folders next to it. Logs are in `bulldeck-data\logs\` in the data folder.
 
 For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe list --all` shows all HID devices and `BullDeckHost.exe calibrate` checks key order and image orientation.
 

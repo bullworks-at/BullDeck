@@ -113,6 +113,11 @@ try {
         if ($keep -contains $item.Name -or $item.Name -like 'config-sicherung-*') { continue }
         Copy-Item -LiteralPath $item.FullName -Destination $Dir -Recurse -Force
     }
+    # Portabel: Daten (config.json, plugins, icons, bulldeck-data) bleiben in diesem Ordner statt in %LocalAppData%\BullDeck
+    $portable = Join-Path $Dir 'portable.txt'
+    if (-not (Test-Path $portable)) {
+        Set-Content -LiteralPath $portable -Encoding UTF8 -Value 'BullDeck läuft portabel: Daten liegen in diesem Ordner. Datei löschen = Daten in %LocalAppData%\BullDeck (nur wenn hier keine config.json liegt).'
+    }
     if ($update) { Ok "BullDeck auf $($rel.tag_name) aktualisiert." } else { Ok "BullDeck $($rel.tag_name) installiert." }
 
     # ---------------------------------------------------------------- Plugins

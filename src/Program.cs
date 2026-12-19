@@ -57,13 +57,15 @@ static class Program
 
     static string EnsureConfig(string path)
     {
-        // Ohne Pfadangabe: config.json im aktuellen Ordner, sonst neben BullDeckHost.exe (Start durch BullDeck)
-        var exeDir = AppContext.BaseDirectory;
-        if (path == "config.json" && !File.Exists(path)) path = Path.Combine(exeDir, "config.json");
+        // Ohne Pfadangabe: config.json im aktuellen Ordner, sonst im Datenordner
+        // (neben BullDeckHost.exe, wenn portabel; sonst %LocalAppData%\BullDeck – siehe AppPaths)
+        var exeDir = AppPaths.AppDir;
+        if (path == "config.json" && !File.Exists(path)) path = Path.Combine(AppPaths.DataRoot, "config.json");
         if (File.Exists(path)) return path;
         var example = Path.Combine(exeDir, "config.example.json");
         if (File.Exists(example))
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             File.Copy(example, path);
             Log.Info($"{path} aus config.example.json angelegt");
             return path;
