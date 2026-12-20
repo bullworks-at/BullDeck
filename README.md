@@ -8,29 +8,22 @@
 >
 > **Windows meldet „Der Computer wurde durch Windows geschützt“?** Das ist bei neuen Programmen ohne gekauftes Signaturzertifikat normal – siehe [Hinweis zu SmartScreen](#hinweis-zu-windows-smartscreen) weiter unten. Weiter geht es mit **„Weitere Informationen“ → „Trotzdem ausführen“**.
 
-Ersatz für die „fifine Control Deck“-Software, bestehend aus drei Programmen:
+Eigene Windows-Software für das Makro-Deck **fifine AmpliGame D6** (15 Tasten, MiraBox-„StreamDock“-Familie). Sie ersetzt die Hersteller-Software „fifine Control Deck“ und führt **Stream-Deck-/OpenDeck-Plugins** aus. Sie besteht aus zwei Programmen:
 
 | Programm | Aufgabe |
 |---|---|
-| `BullDeckHost.exe` | läuft im Hintergrund: steuert das Deck, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 | `BullDeck.exe` | die Oberfläche (eigenes App-Fenster); startet `BullDeckHost.exe` bei Bedarf selbst |
-| `plugins\com.github.bullworks-at.teamscontrol.sdPlugin\` | Teams-Plugin „Teams Control“ (eigenes Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control)) |
-| `plugins\com.github.bullworks-at.soundcontrol.sdPlugin\` | Plugin „Sound Control“: Lautstärke, Lautstärke pro App, Mikrofon, Ausgabegerät (eigenes Repository: [bullworks-at/BullDeck-sound-control](https://github.com/bullworks-at/BullDeck-sound-control)) |
-| `plugins\com.github.bullworks-at.claudedesktopusage.sdPlugin\` | Plugin „Claude Desktop Usage“: Nutzung von Claude in Prozent und Zeit bis zur Rücksetzung (eigenes Repository: [bullworks-at/BullDeck-claude-desktop-usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage)) |
-| `plugins\com.github.bullworks-at.dictation.sdPlugin\` | Plugin „Dictation“: Taste gedrückt halten und sprechen, das Windows-Diktieren schreibt dort, wo der Cursor steht (eigenes Repository: [bullworks-at/BullDeck-dictation](https://github.com/bullworks-at/BullDeck-dictation)) |
-| `plugins\com.github.bullworks-at.fusionicons.sdPlugin\` | Plugin „Fusion Icons“: Tasten mit Icons aus Autodesk Fusion (eigenes Repository: [bullworks-at/BullDeck-fusion-icons](https://github.com/bullworks-at/BullDeck-fusion-icons)) |
+| `BullDeckHost.exe` | läuft im Hintergrund: steuert die Decks, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 
 **Ein Hardware-Deck ist nicht nötig:** BullDeck funktioniert auch mit einem alten Android-Gerät (Handy oder Tablet ab Android 9) als Tastenfeld – per USB oder Bluetooth, mit der App [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet). Außerdem kann ein virtuelles Deck als Fenster unter Windows angezeigt werden (frei schwebend oder am Bildschirmrand angedockt). Hardware-Deck, Android-Geräte und virtuelle Decks lassen sich beliebig kombinieren.
 
 **Getestet mit:** fifine-Deck (AmpliGame D6), Android 9 und Android 17 sowie Windows 11.
 
-Plugins verwenden das **Stream-Deck/OpenDeck-Format** (Ordner `…sdPlugin` mit `manifest.json`), damit vorhandene OpenDeck-Plugins laufen.
+**Voraussetzungen:** Windows 10 oder 11, .NET 10 (bringt das Setup bei Bedarf selbst mit), Microsoft Edge (für das Fenster der Oberfläche und HTML-Plugins); Node.js nur für Node.js-Plugins.
 
 ## Installieren (ohne selbst zu bauen)
 
-[**BullDeck-Setup.exe**](https://github.com/bullworks-at/bulldeck/releases/latest/download/BullDeck-Setup.exe) herunterladen und doppelklicken. Die Datei hängt an jedem Release; der Link führt immer zur neuesten Version.
-
-Das Setup ist ein kleiner **Web-Installer**: Es enthält BullDeck nicht selbst, sondern lädt beim Ausführen alles von GitHub.
+Das Setup (Link ganz oben; die Datei hängt an jedem Release, der Link führt immer zur neuesten Version) ist ein kleiner **Web-Installer**: Es enthält BullDeck nicht selbst, sondern lädt beim Ausführen alles von GitHub.
 
 1. Es lädt `BullDeck-win-x64.zip` aus dem neuesten Release (mit Fortschrittsbalken) und entpackt es nach `%LocalAppData%\Programs\BullDeck`.
 2. Fehlt die .NET-10-Laufzeit, lädt es sie von Microsoft in den Unterordner `dotnet` des Programmordners – ohne Admin-Rechte, nur für BullDeck und seine Plugins. Ein schon installiertes .NET 10 wird verwendet.
@@ -66,7 +59,7 @@ Beim ersten Start von `BullDeck-Setup.exe` zeigt Windows wahrscheinlich ein blau
 
 ### Alternative: portabel mit `BullDeck-installieren.bat`
 
-Wer keine Installation möchte: `BullDeck-installieren.bat` (liegt hier im Repository) in einen beliebigen Ordner legen und doppelklicken. Daneben entsteht der Ordner `BullDeck`, in dem alles liegt – Programm **und** Daten (`config.json`, `plugins\`, `icons\`, `bulldeck-data\`). Die .NET-10-Laufzeit muss dafür installiert sein (die Datei bietet `winget` an, das braucht Admin-Rechte). Ein erneuter Start aktualisiert BullDeck und die Plugins.
+Wer keine Installation möchte: `BullDeck-installieren.bat` (liegt hier im Repository) in einen beliebigen Ordner legen und doppelklicken. Daneben entsteht der Ordner `BullDeck`, in dem alles liegt – Programm **und** Daten (`config.json`, `plugins\`, `icons\`, `bulldeck-data\`). Auf Wunsch lädt sie alle BullDeck-Plugins von GitHub mit. Die .NET-10-Laufzeit muss dafür installiert sein (die Datei bietet `winget` an, das braucht Admin-Rechte). Ein erneuter Start aktualisiert BullDeck und die Plugins.
 
 **Portabel oder installiert?** Liegt neben `BullDeckHost.exe` eine `config.json` (oder eine leere Datei `portable.txt`), verwendet BullDeck diesen Ordner für seine Daten. Sonst – nach dem Setup – `%LocalAppData%\BullDeck`.
 
@@ -75,13 +68,13 @@ Wer keine Installation möchte: `BullDeck-installieren.bat` (liegt hier im Repos
 1. Ein .NET SDK ab Version 10 installieren, z. B. `winget install Microsoft.DotNet.SDK.10`. Zum reinen Ausführen genügt die .NET 10 Runtime (`winget install Microsoft.DotNet.Runtime.10`).
 2. `build.bat` doppelklicken. Ein laufendes BullDeck wird dabei beendet, weil die Dateien sonst gesperrt sind.
    Ergebnis in `bin\`: `BullDeckHost.exe`, `BullDeck.exe`, `config.json`. Weil dort eine `config.json` liegt, läuft dieses BullDeck **portabel**: Daten, Plugins und Icons liegen alle in `bin\` – getrennt von einem mit dem Setup installierten BullDeck.
-   Liegen die Repositorys von Teams Control, Fusion Icons, Sound Control, Claude Desktop Usage bzw. Dictation daneben (z. B. `E:\bullworks-at\BullDeck-Projekte\BullDeck`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-teams-control`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-fusion-icons`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-sound-control`, `E:\bullworks-at\BullDeck-Projekte\BullDeck-claude-desktop-usage` und `E:\bullworks-at\BullDeck-Projekte\BullDeck-dictation`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
+   Liegen die Repositorys der [Plugins](#plugins-von-bullworks-at) daneben (z. B. `E:\bullworks-at\BullDeck-Projekte\BullDeck` und `E:\bullworks-at\BullDeck-Projekte\BullDeck-sound-control`), baut `build.bat` sie gleich mit nach `bin\plugins\`.
 
 ## Starten
 
 - **Oberfläche:** Startmenü → BullDeck bzw. beim Entwickeln `bin\BullDeck.exe` (oder `start.bat`; beendet vorher die fifine-Software, falls sie läuft – sonst überschreibt sie die Tastenbilder). Läuft BullDeck noch nicht, startet es unsichtbar im Hintergrund.
 - **Autostart:** Beim Setup per Häkchen. Von Hand: Verknüpfung zu `BullDeck.exe --background` in `shell:startup` ablegen. Das startet nur den Hintergrunddienst, ohne Fenster.
-- **Zur Fehlersuche:** `BullDeckHost.exe run` in einer Konsole zeigt alle Meldungen; `-v` zeigt zusätzlich die USB-Pakete.
+- **Zur Fehlersuche:** `BullDeckHost.exe run` in einer Konsole zeigt alle Meldungen; `-v` zeigt zusätzlich die USB-Pakete. `BullDeckHost.exe list --all` listet alle HID-Geräte.
 
 Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angesteckt, versucht BullDeck es alle paar Sekunden erneut; die Oberfläche funktioniert trotzdem.
 
@@ -94,7 +87,7 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
   - darunter je Plugin seine Aktionen
   - Taste leeren
 - **Klick** wählt eine Taste. Rechts lassen sich Anzeigetext, Icon und Hintergrund sowie die Felder der Aktion bearbeiten, z. B. Adresse oder Shortcut. Plugins zeigen dort ihre eigene Einstellungsseite.
-- **Icon wählen:** öffnet den Windows-Dialog „Öffnen“ direkt im Ordner `icons` neben der `config.json` (installiert: `%LocalAppData%\BullDeck\icons`, beim Entwickeln `bin\icons`; mit Unterordnern wie `icons\MS Office`). Bilder aus diesem Ordner werden direkt verwendet, Bilder von woanders nach `icons\user` kopiert. Möglich sind PNG, JPG, GIF, BMP, **ICO** (die größte enthaltene Größe wird verwendet) und **SVG**. Der Ordner `bin` wird nicht auf GitHub hochgeladen.
+- **Icon wählen:** öffnet den Windows-Dialog „Öffnen“ direkt im Ordner `icons` des Datenordners (mit Unterordnern wie `icons\MS Office`). Bilder aus diesem Ordner werden direkt verwendet, Bilder von woanders nach `icons\user` kopiert. Möglich sind PNG, JPG, GIF, BMP, **ICO** (die größte enthaltene Größe wird verwendet) und **SVG**. Der Ordner `bin` wird nicht auf GitHub hochgeladen.
 - **Shortcut aufnehmen:** ins Feld klicken und die Kombination drücken. Was Windows selbst abfängt (z. B. Win+L), kann man eintippen: `win+l`.
 - **Untermenü:** Im Dialog entweder einen Namen für ein **neues** Untermenü eingeben (legt die Seite an und setzt oben links eine Zurück-Taste) **oder** ein **vorhandenes** Untermenü aus der Liste wählen (die Taste öffnet dann diese Seite, es wird nichts neu angelegt). Doppelklick auf die Taste öffnet es.
 - **Untermenü-Taste löschen:** Ist das Untermenü noch an anderen Stellen verlinkt, zeigt BullDeck diese Stellen an und löscht nur die Taste. Sonst fragt BullDeck zusätzlich, ob das Untermenü (samt Untermenüs darin) mitgelöscht oder behalten werden soll.
@@ -107,7 +100,7 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
 - **Virtuelle Decks am Bildschirm:** Jedes virtuelle Deck ist ein eigenes Fenster ohne Rahmen. Ein Klick auf eine Taste lässt das aktive Programm aktiv (Tastenkürzel landen also dort). Gedrückt halten funktioniert wie am Gerät. Verschieben am Griffbalken; beim Loslassen dockt das Deck am nächsten Bildschirmrand an (links, rechts, oben oder unten), mit gedrückter Umschalttaste bleibt es frei stehen. Unter „Deck …“: *Fenster anzeigen*, *Immer sichtbar* (sonst klappt es am Rand zu einem schmalen Streifen ein und öffnet sich, wenn die Maus dorthin fährt) und *Platz am Bildschirmrand reservieren* (wie bei der Taskleiste). Position und Bildschirm werden gespeichert.
 - **Tablets als Deck:** Ein Android-Tablet (ab Android 9) mit der BullDeck-App wird zum Deck. Verbindung per **USB-Kabel** (am Tablet einmal USB-Debugging einschalten und den PC bestätigen; BullDeck richtet die Verbindung über ADB selbst ein) oder **Bluetooth** (Tablet mit dem PC koppeln). Sind beide verbunden, gilt USB. Unter „Deck …“ wählst du, welches Tablet zu welchem Tablet-Deck gehört; gibt es nur ein Tablet-Deck ohne Tablet, ordnet BullDeck ein neues Tablet automatisch zu. Die Größe der Tasten richtet sich nach dem Bildschirm des Tablets. ADB legen das Setup bzw. `BullDeck-installieren.bat` (auf Wunsch) und `build.bat` in den Ordner `adb` neben dem Programm; ein installiertes Android SDK geht auch. Unter „Deck …“ legst du auch die **Ausrichtung** fest (Querformat, Hochformat oder in der App einstellen); das Tablet dreht sich dann nicht mehr mit, nur auf den Kopf (180°) dreht die Anzeige mit.
 
-Alles wird sofort in der `config.json` gespeichert (installiert: `%LocalAppData%\BullDeck\config.json`, beim Entwickeln `bin\config.json`). Änderungen von Hand in der Datei übernimmt BullDeck ebenfalls sofort.
+Alles wird sofort in der `config.json` im Datenordner gespeichert (siehe [Wo liegt was?](#installieren-ohne-selbst-zu-bauen); beim Entwickeln `bin\config.json`). Änderungen von Hand in der Datei übernimmt BullDeck ebenfalls sofort.
 
 ## Version und Updates
 
@@ -120,10 +113,10 @@ BullDeck sieht beim Start und danach alle 6 Stunden nach. Das funktioniert nur, 
 ## Plugins
 
 **Plugins verwalten** (unten rechts in der Oberfläche):
-- **Importieren:** Datei `.streamDeckPlugin` oder `.zip` wählen oder einfach ins Fenster ziehen. Das Plugin landet im Ordner `plugins` des Datenordners (installiert: `%LocalAppData%\BullDeck\plugins`) und startet sofort. Eine neuere Version ersetzt die vorhandene, belegte Tasten und ihre Einstellungen bleiben.
+- **Importieren:** Datei `.streamDeckPlugin` oder `.zip` wählen oder einfach ins Fenster ziehen. Das Plugin landet im Ordner `plugins` des Datenordners und startet sofort. Eine neuere Version ersetzt die vorhandene, belegte Tasten und ihre Einstellungen bleiben.
 - **Löschen:** beendet das Plugin und löscht seinen Ordner; auf Wunsch werden die Tasten damit gleich geleert.
 
-Von Hand geht es auch: Ordner `*.sdPlugin` in `%LocalAppData%\BullDeck\plugins`, in `plugins\` neben `BullDeckHost.exe` oder direkt neben `BullDeckHost.exe` legen und BullDeck neu starten. Gibt es ein Plugin doppelt, gilt das im Datenordner.
+Von Hand geht es auch: Ordner `*.sdPlugin` in `plugins\` des Datenordners, in `plugins\` neben `BullDeckHost.exe` oder direkt neben `BullDeckHost.exe` legen und BullDeck neu starten. Gibt es ein Plugin doppelt, gilt das im Datenordner.
 
 Ein Plugin ist ein Programm mit deinen Rechten – nur Plugins aus vertrauenswürdiger Quelle importieren. Die Schnittstelle von BullDeck nimmt Befehle nur von der eigenen Oberfläche und von Programmen auf diesem PC an, nicht von fremden Webseiten.
 
@@ -137,11 +130,16 @@ Nicht unterstützt: Drehregler/Touch-Leisten (hat das D6 nicht), Multi-Aktionen,
 
 SVG-Bilder rastert der Browser der Oberfläche; ist sie geschlossen, übernimmt das ein unsichtbares Edge. Die Protokolle der Plugins liegen in `bulldeck-data\logs\` im Datenordner.
 
-## Teams-Plugin („Teams Control“)
+## Plugins von bullworks-at
 
-Teams Control ist ein eigenständiges Plugin im Stream-Deck-Format mit eigenem Repository: [bullworks-at/BullDeck-teams-control](https://github.com/bullworks-at/BullDeck-teams-control). Dort stehen Funktionen, Einstellungen und Grenzen.
+Jedes Plugin hat ein eigenes Repository; dort stehen Funktionen, Einstellungen und Grenzen. Das Setup bietet alle zur Auswahl an, die ein veröffentlichtes Release haben.
 
-Nach einem Teams-Update im Meeting im Plugin-Ordner `TeamsControl.exe probe --menu` ausführen (beim Entwickeln: `teams-probe.bat` in `BullDeck-Projekte`). Das Ergebnis steht in `teams-probe.log` im Plugin-Ordner.
+- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – Mikrofon, Kamera, Hand heben, Reaktionen, Chat-Emojis, Bildschirm freigeben und mehr für das neue Microsoft Teams. Nach einem Teams-Update im Meeting im Plugin-Ordner `TeamsControl.exe probe --menu` ausführen; das Ergebnis steht in `teams-probe.log` im Plugin-Ordner.
+- [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – Gesamtlautstärke, Lautstärke pro App, Mikrofon und Ausgabegerät, mit aktuellem Zustand auf den Tasten.
+- [Copilot Control](https://github.com/bullworks-at/BullDeck-copilot-control) – eine Taste für Copilot: blendet den Copilot-Bereich im aktiven Office-Programm bzw. in Edge ein und aus, sonst die Copilot-App.
+- [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude-Nutzung (Sitzung und Woche) in Prozent mit der Zeit bis zur Rücksetzung.
+- [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – Taste gedrückt halten und sprechen: das Windows-Diktieren schreibt dort, wo der Cursor steht.
+- [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – Tasten mit Icons aus der installierten Autodesk Fusion, bleiben über Fusion-Updates erhalten.
 
 ## config.json
 
@@ -202,6 +200,8 @@ Eingebaute Aktionen (`"type"`): `hotkey` (`"keys": "ctrl+shift+m"`), `page`, `ba
 | `gui/` | Oberfläche (HTML/JS), wird von BullDeckHost.exe ausgeliefert |
 | `gui-app/` | BullDeck.exe |
 | `installer/` | `BullDeck-Setup.iss` (Inno Setup) und `setup-helper.ps1`: daraus baut die GitHub Action bei jedem Release `BullDeck-Setup.exe` |
+| `build.bat` / `start.bat` | bauen nach `bin\` / starten |
+| `BullDeck-installieren.bat` | portable Installation von GitHub |
 
 ## Geräteprotokoll
 

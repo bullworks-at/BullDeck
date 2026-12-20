@@ -38,7 +38,7 @@ BullDeck is an independent Windows app for the **fifine AmpliGame D6** macro dec
 - **Multiple decks:** besides the hardware deck (fixed 3 × 5) you can create *virtual decks* (a window on the screen) and *tablet decks* (Android app), each with its own pages, any number of rows and columns and its own key size (default 64 px). The editor checks that the grid fits the screen it is on. A new deck can start as a copy of an existing one, and keys can be copied and pasted between decks via the right-click menu (a key that opens a submenu is copied together with all its submenus). Virtual decks are borderless windows that never take the focus; drag them by the grip bar, they dock to the nearest screen edge (hold Shift to leave them floating). Options: show window, always on top (otherwise they collapse to a thin strip and open on mouse-over) and reserve screen space. Tablet decks: an Android tablet (Android 9+) running the BullDeck app connects via USB cable (USB debugging; BullDeck sets up `adb reverse` itself) or Bluetooth (paired); USB wins if both are connected. Assign the tablet and choose its **orientation** (landscape, portrait or set in the app) under "Deck …"; the display then stays fixed and only follows a 180° turn.
 - **Key frame:** per deck ("Deck …") choose a thin dark-grey frame with rounded corners around all keys, only around assigned keys, or none (default). It is part of the key image, so it shows on the device, virtual decks, tablets and in the preview.
 - **Window:** drag the divider between deck and settings (double-click resets it). BullDeck remembers that width and the window size and position and reopens the window the same way.
-- Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (see `config.example.json`).
+- Built-in actions also include media keys, typing text, starting programs, bringing a window to the front, brightness and Home Assistant service calls (set in `config.json`; see the *config.json* section of the [German README](README.md#configjson)).
 
 Not supported: dials and touch strips (the D6 has none), multi-actions, profile switching by plugins, and OpenDeck device plugins.
 
@@ -50,7 +50,7 @@ Not supported: dials and touch strips (the D6 has none), multi-actions, profile 
 
 ## Install (without building)
 
-Download and double-click [**BullDeck-Setup.exe**](https://github.com/bullworks-at/bulldeck/releases/latest/download/BullDeck-Setup.exe) (attached to every release; the link always points to the latest one). The setup is a small **web installer** in German and English:
+The setup (link at the top; attached to every release, the link always points to the latest one) is a small **web installer** in German and English:
 
 1. It downloads `BullDeck-win-x64.zip` from the latest release and unpacks it to `%LocalAppData%\Programs\BullDeck`.
 2. If the .NET 10 runtime is missing, it downloads it from Microsoft into the `dotnet` subfolder of the program folder – no admin rights, used only by BullDeck and its plugins.
@@ -71,12 +71,12 @@ Only download the setup from this repository's [releases page](https://github.co
 
 ### Alternative: portable
 
-Put `BullDeck-installieren.bat` (in this repository) into any folder and double-click it. It creates a `BullDeck` subfolder containing program **and** data; the .NET 10 runtime must be installed. The prompts are in German. BullDeck runs portable whenever a `config.json` (or an empty `portable.txt`) lies next to `BullDeckHost.exe`; otherwise it uses `%LocalAppData%\BullDeck`.
+Put `BullDeck-installieren.bat` (in this repository) into any folder and double-click it. It creates a `BullDeck` subfolder containing program **and** data and optionally downloads all BullDeck plugins; the .NET 10 runtime must be installed. The prompts are in German. BullDeck runs portable whenever a `config.json` (or an empty `portable.txt`) lies next to `BullDeckHost.exe`; otherwise it uses `%LocalAppData%\BullDeck`.
 
 ## Build and run
 
 1. Install the .NET SDK 10 or newer, e.g. `winget install Microsoft.DotNet.SDK.10`.
-2. Run `build.bat`. The result is in `bin\` and runs portable (data, plugins and icons stay in `bin\`).
+2. Run `build.bat`. The result is in `bin\` and runs portable (data, plugins and icons stay in `bin\`). Plugin repositories (`BullDeck-…`) next to this one are built into `bin\plugins\` as well.
 3. Start `bin\BullDeck.exe` (or `start.bat`). For autostart, put a shortcut to `bin\BullDeck.exe --background` into `shell:startup`.
 
 Close the vendor software first, otherwise the deck is busy. If the deck is not plugged in, BullDeck keeps retrying; the editor works anyway.
@@ -87,7 +87,10 @@ For troubleshooting, run `BullDeckHost.exe run` in a console; `BullDeckHost.exe 
 
 ## Plugins by the same author
 
-- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – microphone, camera, raise hand, reactions and chat emojis for the new Microsoft Teams.
+Each plugin has its own repository with features, settings and limits. The setup offers every plugin that has a published release.
+
+- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – microphone, camera, raise hand, reactions, chat emojis, screen sharing and more for the new Microsoft Teams.
+- [Copilot Control](https://github.com/bullworks-at/BullDeck-copilot-control) – one key for Copilot: toggles the Copilot pane in the active Office program or Edge, otherwise the Copilot app.
 - [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – master volume, per-app volume, microphone mute and output device switching, with live state on the keys.
 - [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude usage (session and week) in percent with the time until the next reset, via the Claude Code login.
 - [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – hold a key and speak: Windows dictation types wherever the cursor is.
