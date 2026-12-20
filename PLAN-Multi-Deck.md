@@ -1,6 +1,6 @@
 # Plan: Mehrere Decks (virtuelle Decks und Tablet-Decks)
 
-Stand: 12.12.2026 – **Planungsphase, noch keine Umsetzung.**
+Stand: 20.12.2026 – **umgesetzt**. Die aktuelle Beschreibung steht in `README.md` und `CLAUDE.md`; dieser Plan bleibt als Hintergrund.
 
 ## Ziel
 
@@ -84,12 +84,12 @@ Für beide Verbindungsarten gilt **dasselbe Protokoll**.
 2. GUI für mehrere Decks – **erledigt 12.12.2026**, zusammen mit der Aufteilung von DeckApp auf mehrere Decks (eigene Seite und Verlauf je Deck).
 3. Virtuelle Decks (Fenster) – ab hier schon nutzbar – **umgesetzt 12.12.2026** (Griffbalken zum Verschieben, 4 px Abstand, bei „nicht immer sichtbar“ Einklappen am Rand)
 4. Tablet-Verbindung in BullDeck (USB über ADB, Bluetooth RFCOMM, Zuordnung) – **umgesetzt 12.12.2026**. ADB kommt nicht ins Release (Lizenz von Google), sondern wird von `build.bat` bzw. `BullDeck-installieren.bat` auf Nachfrage geladen.
-5. Android-App (Repo `BullDeck-tablet`, USB und Bluetooth) – **umgesetzt 12.12.2026**, noch ungetestet am Tablet
+5. Android-App (Repo `BullDeck-tablet`, USB und Bluetooth) – **umgesetzt 12.12.2026**, getestet mit Android 9 und Android 17
 
 ## Abschluss
 
-- Alle Beschreibungen aktualisieren: README.md und README.en.md, `CLAUDE.md` von BullDeck **und von allen Plugins** (teams-control, fusion-icons, sound-control, claude-desktop-usage, dictation, copilot-control), dazu das allgemeine `E:\bullworks-at\CLAUDE.md`.
+- Alle Beschreibungen aktualisieren: README.md und README.en.md, `CLAUDE.md` von BullDeck **und von allen Plugins** (teams-control, fusion-icons, sound-control, claude-desktop-usage, dictation, copilot-control), dazu das allgemeine `E:\bullworks-at\CLAUDE.md` – **erledigt 20.12.2026** (bis auf das allgemeine `CLAUDE.md`, das nicht im Repository liegt).
 
 ## Offen / zu prüfen
 
-- Lizenztext von ADB beim Mitliefern prüfen und beilegen.
+- Lizenztext von ADB: `NOTICE.txt` wird von `build.bat`, dem Setup und `BullDeck-installieren.bat` mitkopiert; ob das genügt, noch prüfen.

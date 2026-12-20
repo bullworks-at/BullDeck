@@ -12,10 +12,11 @@ rem   3. Speichern (commit) und Hochladen (push)
 rem   4. Auf Wunsch Release vX.Y.Z auf GitHub veröffentlichen
 rem      (nur wenn es für die Version noch keines gibt; braucht die GitHub CLI "gh")
 rem
-rem  Wo die Versionsnummer steht, erkennt die Datei selbst:
-rem   bulldeck       Directory.Build.props
-rem   teams-control  TeamsControl.csproj und sdPlugin\manifest.json
-rem   BullDrive      app\build.gradle.kts (versionName, versionCode +1)
+rem  Dieselbe Datei liegt in allen Repositorys (BullDeck, Plugins, Android-Apps).
+rem  Wo die Versionsnummer steht, erkennt sie selbst:
+rem   BullDeck       Directory.Build.props
+rem   Plugins        <Name>.csproj und sdPlugin\manifest.json
+rem   Android-Apps   app\build.gradle.kts (versionName, versionCode +1)
 rem ---------------------------------------------------------------
 cd /d "%~dp0"
 title Hochladen nach GitHub - %CD%
@@ -121,7 +122,6 @@ rem --- 4. Release veröffentlichen (GitHub baut danach die Dateien und hängt s
 set "RELVER=%NEWVER%"
 if not defined RELVER set "RELVER=%CURVER%"
 if not defined RELVER exit /b 0
-set "TAG=v%RELVER%"
 set "GH="
 where gh >nul 2>&1 && set "GH=gh"
 if not defined GH if exist "%ProgramFiles%\GitHub CLI\gh.exe" set "GH=%ProgramFiles%\GitHub CLI\gh.exe"
@@ -129,7 +129,7 @@ if not defined GH (
   echo.
   echo Hinweis: Ein Release kann diese Datei nur mit der GitHub CLI veröffentlichen.
   echo   Einmalig installieren: winget install GitHub.cli   danach: gh auth login
-  echo   Oder von Hand auf der Release-Seite des Repositorys: "Draft a new release", Tag %TAG%
+  echo   Oder von Hand auf der Release-Seite des Repositorys: "Draft a new release", Version %RELVER%
   exit /b 0
 )
 "%GH%" auth status >nul 2>&1
@@ -137,6 +137,16 @@ if errorlevel 1 (
   echo.
   echo Hinweis: Die GitHub CLI ist nicht angemeldet - einmalig "gh auth login" ausführen, dann klappt auch das Release.
   exit /b 0
+)
+rem Schreibweise des Tags wie beim letzten Release (BullDeck: v0.2.0, Plugins und Apps: 1.0.2);
+rem gibt es noch keines: BullDeck mit "v", sonst ohne
+set "LASTTAG="
+for /f "delims=" %%T in ('call "%GH%" release view --json tagName -q .tagName 2^>nul') do set "LASTTAG=%%T"
+set "TAG=%RELVER%"
+if defined LASTTAG (
+  if /i "%LASTTAG:~0,1%"=="v" set "TAG=v%RELVER%"
+) else (
+  if exist "Directory.Build.props" set "TAG=v%RELVER%"
 )
 "%GH%" release view "%TAG%" >nul 2>&1
 if not errorlevel 1 (
@@ -236,7 +246,8 @@ function Compare-Version($a, $b) {
 try {
     # Welches Projekt ist das?
     $props   = 'Directory.Build.props'
-    $csproj  = 'TeamsControl.csproj'
+    $csproj  = (Get-ChildItem -Filter *.csproj -File | Select-Object -First 1).Name
+    if (-not $csproj) { $csproj = 'kein-projekt.csproj' }
     $manifest = 'sdPlugin\manifest.json'
     $gradle  = 'app\build.gradle.kts'
     $xmlVersion = '<Version>([^<]+)</Version>'
@@ -244,9 +255,9 @@ try {
     if (Test-Path $props) {
         $kind = 'BullDeck'; $current = Get-Value $props $xmlVersion
     } elseif (Test-Path $csproj) {
-        $kind = 'Teams Control'; $current = Get-Value $csproj $xmlVersion
+        $kind = 'Plugin'; $current = Get-Value $csproj $xmlVersion
     } elseif (Test-Path $gradle) {
-        $kind = 'BullDrive'; $current = Get-Value $gradle 'versionName\s*=\s*"([^"]+)"'
+        $kind = 'Android-App'; $current = Get-Value $gradle 'versionName\s*=\s*"([^"]+)"'
         $code = [int](Get-Value $gradle 'versionCode\s*=\s*(\d+)')
     } else {
         Write-Host 'Keine Versionsnummer in diesem Repository gefunden - Versionsabfrage wird übersprungen.'
@@ -256,7 +267,7 @@ try {
     # Aktuelle Version an die BAT zurückgeben (für das Release, wenn nicht erhöht wird)
     if ($env:PUSH_CURFILE) { [IO.File]::WriteAllText($env:PUSH_CURFILE, $current) }
 
-    if ($kind -eq 'BullDrive') { Write-Host "Aktuelle Version von ${kind}: $current (versionCode $code)" }
+    if ($kind -eq 'Android-App') { Write-Host "Aktuelle Version von ${kind}: $current (versionCode $code)" }
     else { Write-Host "Aktuelle Version von ${kind}: $current" }
 
     do { $a = (Read-Host 'Version erhöhen? [J/N]').Trim().ToUpper() } while ($a -ne 'J' -and $a -ne 'N')
@@ -283,7 +294,7 @@ try {
         if ($c -eq '4') {
             $new = (Read-Host 'Neue Versionsnummer (z. B. 1.2.3)').Trim()
             if ($new -notmatch '^\d+(\.\d+){0,2}(-[0-9A-Za-z.]+)?$') { Write-Host 'Ungültiges Format, bitte z. B. 1.2.3 oder 1.2.3-beta eingeben.'; continue }
-            if ($kind -ne 'BullDrive' -and $new -match '-') { Write-Host 'Bitte nur Zahlen eingeben, z. B. 1.2.3.'; continue }
+            if ($kind -ne 'Android-App' -and $new -match '-') { Write-Host 'Bitte nur Zahlen eingeben, z. B. 1.2.3.'; continue }
             $cmp = Compare-Version $new $current
             if ($cmp -lt 0 -or ($cmp -eq 0 -and $new -eq $current)) { Write-Host "Die neue Nummer muss höher sein als $current."; continue }
             break
@@ -295,19 +306,19 @@ try {
         'BullDeck' {
             Set-Value $props $xmlVersion $new
         }
-        'Teams Control' {
+        'Plugin' {
             Set-Value $csproj $xmlVersion $new
             # Stream-Deck-Manifest erwartet vier Stellen: 1.2.3 -> 1.2.3.0
             $n = (Split-Version $new).Numbers
             Set-Value $manifest '"Version"\s*:\s*"([^"]+)"' ("{0}.{1}.{2}.0" -f $n[0], $n[1], $n[2])
         }
-        'BullDrive' {
+        'Android-App' {
             Set-Value $gradle 'versionName\s*=\s*"([^"]+)"' $new
             Set-Value $gradle 'versionCode\s*=\s*(\d+)' ([string]($code + 1))
         }
     }
 
-    if ($kind -eq 'BullDrive') { Write-Host "Neue Version: $new (versionCode $($code + 1))" }
+    if ($kind -eq 'Android-App') { Write-Host "Neue Version: $new (versionCode $($code + 1))" }
     else { Write-Host "Neue Version: $new" }
     [IO.File]::WriteAllText($env:PUSH_VERFILE, $new)
     exit 0
