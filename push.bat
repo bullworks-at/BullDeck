@@ -9,6 +9,8 @@ rem  Ablauf:
 rem   1. Frage, ob die Versionsnummer erhöht werden soll
 rem   2. Liste der Änderungen, Bestätigung, kurze Beschreibung
 rem   3. Speichern (commit) und Hochladen (push)
+rem   4. Auf Wunsch Release vX.Y.Z auf GitHub veröffentlichen
+rem      (nur wenn es für die Version noch keines gibt; braucht die GitHub CLI "gh")
 rem
 rem  Wo die Versionsnummer steht, erkennt die Datei selbst:
 rem   bulldeck       Directory.Build.props
@@ -43,8 +45,10 @@ echo.
 
 rem --- 1. Versionsnummer (der PowerShell-Teil steht am Ende dieser Datei)
 set "NEWVER="
+set "CURVER="
 set "PUSH_SELF=%~f0"
 set "PUSH_VERFILE=%TEMP%\push-version-%RANDOM%.txt"
+set "PUSH_CURFILE=%TEMP%\push-current-%RANDOM%.txt"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = [IO.File]::ReadAllText($env:PUSH_SELF); Invoke-Expression $s.Substring($s.IndexOf('#' + 'PS-VERSION'))"
 if errorlevel 2 (
   echo.
@@ -54,6 +58,10 @@ if errorlevel 2 (
 if exist "%PUSH_VERFILE%" (
   set /p NEWVER=<"%PUSH_VERFILE%"
   del "%PUSH_VERFILE%" 2>nul
+)
+if exist "%PUSH_CURFILE%" (
+  set /p CURVER=<"%PUSH_CURFILE%"
+  del "%PUSH_CURFILE%" 2>nul
 )
 echo.
 
@@ -65,6 +73,7 @@ for /f %%N in ('call "%GIT%" rev-list --count "@{u}..HEAD" 2^>nul') do set "AHEA
 
 if not defined CHANGES if "%AHEAD%"=="0" (
   echo Keine Änderungen - alles ist schon auf GitHub.
+  call :release
   goto :ende
 )
 
@@ -104,7 +113,51 @@ if errorlevel 1 (
 echo.
 echo Fertig - alles ist auf GitHub.
 if defined NEWVER echo Neue Version: %NEWVER%
+call :release
 goto :ende
+
+:release
+rem --- 4. Release veröffentlichen (GitHub baut danach die Dateien und hängt sie an)
+set "RELVER=%NEWVER%"
+if not defined RELVER set "RELVER=%CURVER%"
+if not defined RELVER exit /b 0
+set "TAG=v%RELVER%"
+set "GH="
+where gh >nul 2>&1 && set "GH=gh"
+if not defined GH if exist "%ProgramFiles%\GitHub CLI\gh.exe" set "GH=%ProgramFiles%\GitHub CLI\gh.exe"
+if not defined GH (
+  echo.
+  echo Hinweis: Ein Release kann diese Datei nur mit der GitHub CLI veröffentlichen.
+  echo   Einmalig installieren: winget install GitHub.cli   danach: gh auth login
+  echo   Oder von Hand auf der Release-Seite des Repositorys: "Draft a new release", Tag %TAG%
+  exit /b 0
+)
+"%GH%" auth status >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo Hinweis: Die GitHub CLI ist nicht angemeldet - einmalig "gh auth login" ausführen, dann klappt auch das Release.
+  exit /b 0
+)
+"%GH%" release view "%TAG%" >nul 2>&1
+if not errorlevel 1 (
+  echo Release %TAG% gibt es auf GitHub schon.
+  exit /b 0
+)
+echo.
+choice /c JN /m "Release %TAG% auf GitHub veröffentlichen"
+if errorlevel 2 exit /b 0
+rem Versionen mit Zusatz wie 1.2.3-beta werden als Vorabversion veröffentlicht
+set "PRE="
+echo %RELVER%| findstr /c:"-" >nul && set "PRE=--prerelease"
+"%GH%" release create "%TAG%" --target "%BRANCH%" --title "%TAG%" --generate-notes %PRE%
+if errorlevel 1 (
+  echo.
+  echo Das Release konnte nicht veröffentlicht werden - siehe Meldung oben.
+  exit /b 0
+)
+echo.
+echo Release %TAG% ist veröffentlicht. GitHub baut jetzt die Dateien und hängt sie an ^(dauert einige Minuten^).
+exit /b 0
 
 :commit
 rem Beschreibung über eine Datei übergeben, damit Sonderzeichen wie " & ! nicht stören
@@ -199,6 +252,9 @@ try {
         Write-Host 'Keine Versionsnummer in diesem Repository gefunden - Versionsabfrage wird übersprungen.'
         exit 1
     }
+
+    # Aktuelle Version an die BAT zurückgeben (für das Release, wenn nicht erhöht wird)
+    if ($env:PUSH_CURFILE) { [IO.File]::WriteAllText($env:PUSH_CURFILE, $current) }
 
     if ($kind -eq 'BullDrive') { Write-Host "Aktuelle Version von ${kind}: $current (versionCode $code)" }
     else { Write-Host "Aktuelle Version von ${kind}: $current" }
