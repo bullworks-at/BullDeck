@@ -22,12 +22,13 @@ Allgemeine Regeln: siehe `..\..\CLAUDE.md` (E:\bullworks-at).
 - Version: `Directory.Build.props` (beim Release aus dem Tag).
 - **`installer/`**: `BullDeck-Setup.iss` (Inno Setup ≥ 6.3) + `setup-helper.ps1` → `BullDeck-Setup.exe` (Web-Installer, baut die GitHub Action bei jedem Release und hängt ihn an). Installiert ohne Admin-Rechte nach `%LocalAppData%\Programs\BullDeck` (Daten: `%LocalAppData%\BullDeck`), lädt das ZIP aus `releases/latest`, bei Bedarf .NET 10 nach `<Programm>\dotnet` (dotnet-install.ps1), die auf einer eigenen Seite ausgewählten Plugins (Liste: `setup-helper.ps1 -ListPlugins` = alle öffentlichen Repos `BullDeck-*` mit Plugin-Paket im neuesten Release) und auf Wunsch ADB; Startmenü, Autostart (HKCU Run), Deinstallation. AppId im .iss nie ändern.
 - BullDeck.exe/BullDeckHost.exe werden **nicht** als Single-File gebaut, damit `AppHostDotNetSearch`/`AppHostRelativeDotNet` (sucht .NET zuerst in `dotnet\` neben der EXE) wirkt.
-- `BullDeck-installieren.bat`: alte, portable Installation (alles in einem Ordner neben der .bat); bleibt als Alternative.
+- `BullDeck-installieren.bat`: alte, portable Installation (alles in einem Ordner neben der .bat); bleibt als Alternative. `BullDeck-installieren-von-lokal.bat`: kopiert den gebauten Stand aus `bin\` ohne eigene Daten in einen Ordner `BullDeck` (Test auf zweitem PC).
+- `push.bat`: hochladen, auf Wunsch Version erhöhen, danach Release anbieten (`gh release create`, GitHub CLI nötig; Tag-Schreibweise wie das letzte Release, BullDeck `v0.2.0`). **Dieselbe Datei in allen Repos** (BullDeck, Plugins, BullDeck-tablet) – Änderungen überall gleich übernehmen.
 
 ## Laufzeit
 
 - Beim Entwickeln ist `bin\` Programm- und (portabel, weil dort `config.json` liegt) Datenordner, **gitignored**: `bin\config.json` (Seiten, Tasten, HA-Zugang – nie ins Repo), `bin\plugins\`, `bin\bulldeck-data\` (Protokolle in `logs\bulldeck.log` und je Plugin, globale Plugin-Einstellungen, Cache).
-- `config.json` wird bei Änderung automatisch neu geladen. Decks unter `decks` (vorerst nur `fifine`, Zeilen/Spalten aus `device`), je Deck `pages` und `start_page`; Tasten als `"zeile,spalte"` (`"1,1"` oben links). Intern (DeckApp, GUI, Plugins) wird weiter mit Positionen 1 … Zeilen×Spalten gerechnet, `Config` rechnet um. Altes Format (`pages` direkt, Tasten `"1"`–`"15"`) wird beim Laden umgestellt, vorher Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json`. Plan für weitere Decks: `PLAN-Multi-Deck.md`. Aktionen z. B. `page`, `back`, `hotkey`, `sleep`; Plugin-Tasten mit `plugin.uuid` und `settings`; `disabled_plugins`.
+- `config.json` wird bei Änderung automatisch neu geladen. Decks unter `decks` (`fifine` mit Zeilen/Spalten aus `device`, dazu virtuelle und Tablet-Decks), je Deck `pages` und `start_page`; Tasten als `"zeile,spalte"` (`"1,1"` oben links). Intern (DeckApp, GUI, Plugins) wird weiter mit Positionen 1 … Zeilen×Spalten gerechnet, `Config` rechnet um. Altes Format (`pages` direkt, Tasten `"1"`–`"15"`) wird beim Laden umgestellt, vorher Sicherung `config-sicherung-vor-mehreren-decks-<datum>.json`. Entstehung der Mehrfach-Decks: `PLAN-Multi-Deck.md` (umgesetzt). Aktionen z. B. `page`, `back`, `hotkey`, `sleep`; Plugin-Tasten mit `plugin.uuid` und `settings`; `disabled_plugins`.
 - Wird eine Taste mit Untermenü gelöscht, fragt die Oberfläche nach und löscht die Untermenüs mit (Startseite und anderweitig verlinkte Seiten bleiben).
 
 ## Wichtig zum Gerät
@@ -43,7 +44,8 @@ Allgemeine Regeln: siehe `..\..\CLAUDE.md` (E:\bullworks-at).
 - `build.bat`: beendet alle BullDeck-Teile (auch Plugins und unsichtbares Edge), baut BullDeckHost und BullDeck nach `bin\`, baut die Plugin-Repos daneben nach `bin\plugins\`.
 - Schnelle Prüfung: `dotnet build src\BullDeckHost.csproj` und `dotnet build gui-app\BullDeck.csproj`.
 - Es gibt kein Testprojekt; Oberfläche im Browser über `http://127.0.0.1:28196/` prüfbar, wenn BullDeck läuft.
-- `start.bat` startet `bin\BullDeck.exe` (beendet vorher die fifine-Software). `teams-probe.bat` diagnostiziert Teams Control.
+- `start.bat` startet `bin\BullDeck.exe` (beendet vorher die fifine-Software), `beenden.bat` beendet alles (auch Plugins, unsichtbares Edge, ADB). `teams-probe.bat` diagnostiziert Teams Control.
+- Beschreibungen: `README.md` (ausführlich) und `README.en.md` (kürzer) gemeinsam pflegen; Plugin-Liste nur im Abschnitt „Plugins von bullworks-at“ bzw. „Plugins by the same author“, Datenpfade nur in „Wo liegt was?“.
 
 ## Sicherheit
 - `LocalPeer.cs`: Verbindungen zu Oberfläche/Plugins (28196) und Tablets (28197) nur von Programmen desselben Windows-Benutzers (Prozess-SID über GetExtendedTcpTable).
