@@ -193,6 +193,16 @@ public sealed partial class DeckApp
             {
                 lock (_sync) if (View(deckId) is { } v) RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true);
             },
+            // Akkustand geändert: nur die Akku-Tasten der aktuellen Seite neu zeichnen
+            BatteryChanged = deckId =>
+            {
+                lock (_sync)
+                    if (View(deckId) is { } v)
+                    {
+                        var keys = Enumerable.Range(1, Def(v).Keys).Where(p => (string?)KeySpec(v, p)?["action"]?["type"] == "battery").ToList();
+                        if (keys.Count > 0) RenderKeys(v, keys, force: true);
+                    }
+            },
             Changed = () => NotifyGui(new JsonObject { ["event"] = "tablets" }),
         };
         Tablets.Start();
@@ -458,9 +468,41 @@ public sealed partial class DeckApp
     // ------------------------------------------------------------------ Darstellung
 
     /// <summary>Was auf einer Taste zu sehen ist (eingebaute Aktion: Konfiguration; Plugin: Bild/Titel des Plugins).</summary>
+    /// <summary>Taste „Akkustand (Tablet)“: Prozent groß, darunter „Akku“ bzw. „lädt“; Farbe nach Ladestand.</summary>
+    JsonObject BatteryLook(DeckView v, JsonObject raw)
+    {
+        var b = Tablets?.BatteryOf(v.Id);
+        if (b is not { } bat || bat.level < 0)
+            return new JsonObject { ["bg"] = "#333333", ["fg"] = "#9e9e9e", ["label"] = "–\nAkku", ["font_size"] = 26 };
+        // Hintergrund zeigt den Ladestand: grün, ab 20 % orange, ab 10 % rot (am Kabel grün)
+        var bg = bat.charging || bat.level > 20 ? "#2e7d32" : bat.level > 10 ? "#ef6c00" : "#c62828";
+        return new JsonObject
+        {
+            ["bg"] = bg, ["fg"] = "#ffffff", ["font_size"] = 26,
+            ["label"] = $"{bat.level} %\n{(bat.charging ? "lädt" : "Akku")}",
+        };
+    }
+
+    /// <summary>
+    /// Aussehen mit Tastenrahmen nach der Deck-Einstellung <c>frame</c>: "all" = jede Taste (auch leere),
+    /// "defined" = nur belegte Tasten, sonst keiner.
+    /// </summary>
+    public JsonObject? FramedLook(DeckView v, int pos) => WithFrame(v, pos, Look(v, pos));
+
+    JsonObject? WithFrame(DeckView v, int pos, JsonObject? look)
+    {
+        var mode = (string?)Def(v).Node["frame"];
+        bool frame = mode == "all" || (mode == "defined" && KeySpec(v, pos) != null);
+        if (!frame) return look;
+        var r = look == null ? new JsonObject() : (JsonObject)look.DeepClone();
+        r["frame"] = true;
+        return r;
+    }
+
     public JsonObject? Look(DeckView v, int pos)
     {
         var raw = KeySpec(v, pos);
+        if ((string?)raw?["action"]?["type"] == "battery") return BatteryLook(v, raw!);
         if (raw?["plugin"] is not JsonObject pl) return WithUsableIcon(raw);
         if (BuiltinAction(raw) is { } builtin) return WithUsableIcon(BuiltinLook(v, pos, raw, builtin));
         var r = new JsonObject { ["bg"] = (string?)raw["bg"] ?? "#000000", ["title_overlay"] = true };
@@ -484,6 +526,15 @@ public sealed partial class DeckApp
         if (inst.Flash != null && Environment.TickCount64 < inst.FlashUntil)
             return new JsonObject { ["bg"] = inst.Flash == "ok" ? "#2e7d32" : "#c62828", ["label"] = inst.Flash == "ok" ? "✔" : "!", ["font_size"] = 40 };
         var stDef = inst.Action.States.Count > inst.State ? inst.Action.States[inst.State] : null;
+        // Eigenes Icon (in BullDeck gewählt) statt Plugin-Bild: wie bei „Programm/Befehl starten“ zeichnen –
+        // Icon mittig (98/144), mit Anzeigetext darunter, nicht das Bild über die ganze Taste mit Titel darüber
+        if (UsableIcon((string?)raw["icon"]) is { } own)
+        {
+            r.Remove("title_overlay");
+            r["icon"] = own;
+            if ((string?)raw["label"] is { Length: > 0 } ownLabel) r["label"] = ownLabel;
+            return r;
+        }
         var icon = UsableIcon((string?)raw["icon"])
                    ?? Materialize(inst.Images.TryGetValue(inst.State, out var si) ? si : inst.Images.TryGetValue(-1, out var ai) ? ai : ResolvePluginImage(inst.Action.Plugin, stDef?.Image ?? inst.Action.Icon));
         if (icon != null) r["icon"] = icon;
@@ -537,12 +588,13 @@ public sealed partial class DeckApp
         r.Remove("plugin");
         bool show = b.settings["show"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
         if (show && v.CommandOutput.TryGetValue((v.Page, pos), out var output)) r["label"] = output;
-        else if (r["label"] == null) r["label"] = StarterPack.Actions[b.uuid].Label;
+        // Standardtext nur ohne Icon – mit Icon und ohne Anzeigetext steht das Icon mittig
+        else if (r["label"] == null && r["icon"] == null) r["label"] = StarterPack.Actions[b.uuid].Label;
         return r;
     }
 
     static string Sig(JsonObject? e) =>
-        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align" }.Select(k => e[k]?.ToJsonString() ?? ""));
+        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align", "frame" }.Select(k => e[k]?.ToJsonString() ?? ""));
 
     /// <summary>Tasten eines Decks neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
     void RenderKeys(DeckView v, IEnumerable<int> positions, bool force = false)
@@ -553,7 +605,7 @@ public sealed partial class DeckApp
         foreach (var pos in positions)
         {
             if (pos < 1 || pos > keys) continue;
-            var look = Look(v, pos);
+            var look = FramedLook(v, pos);
             var sig = Sig(look);
             if (!force && v.Shown.TryGetValue(pos, out var old) && old == sig) continue;
             v.Shown[pos] = sig;
@@ -621,7 +673,7 @@ public sealed partial class DeckApp
             lock (_sync)
             {
                 if (gen != _releaseGen || Deck == null || Sleeping) return;
-                for (int pos = 1; pos <= Cfg.Device.Keys; pos++) QueueImage(pos, Look(Main, pos));
+                for (int pos = 1; pos <= Cfg.Device.Keys; pos++) QueueImage(pos, FramedLook(Main, pos));
             }
         });
     }
@@ -777,8 +829,52 @@ public sealed partial class DeckApp
                 }
                 return;
             }
-            if (down) _actions.Run(v, spec?["action"]);
+            var act = spec?["action"];
+            if ((string?)act?["type"] == "hotkey" && (bool?)act["repeat"] == true && !(down && up))
+            {
+                // Shortcut mit „Wiederholen“: sofort einmal, dann wie die Tastatur wiederholen, bis losgelassen
+                if (down) { _actions.Run(v, act); StartRepeat(v.Id, pos, (string?)act["keys"] ?? ""); }
+                if (up) StopRepeat(v.Id, pos);
+                return;
+            }
+            if (up) StopRepeat(v.Id, pos);
+            if (down) _actions.Run(v, act);
         }
+    }
+
+    readonly Dictionary<(string deck, int pos), CancellationTokenSource> _repeats = new();
+    /// <summary>Tastenwiederholung der Windows-Tastatur, einmal beim Start von BullDeck gelesen.</summary>
+    readonly (int delayMs, int intervalMs) _repeat = Input.Repeat;
+
+    void StartRepeat(string deck, int pos, string keys)
+    {
+        if (keys.Length == 0) return;
+        StopRepeat(deck, pos);
+        var cts = new CancellationTokenSource();
+        lock (_repeats) _repeats[(deck, pos)] = cts;
+        var (delay, interval) = _repeat;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, cts.Token);
+                var until = DateTime.UtcNow.AddSeconds(30);   // Sicherung, falls das Loslassen verloren geht (z. B. Verbindung weg)
+                while (!cts.IsCancellationRequested && DateTime.UtcNow < until)
+                {
+                    Input.Combo(keys);
+                    await Task.Delay(interval, cts.Token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Log.Warn("Wiederholen: " + e.Message); }
+        });
+    }
+
+    void StopRepeat(string deck, int pos)
+    {
+        CancellationTokenSource? cts;
+        lock (_repeats) { _repeats.Remove((deck, pos), out cts); }
+        cts?.Cancel();
     }
 
     // ------------------------------------------------------------------ Konfiguration
@@ -988,6 +1084,12 @@ public sealed partial class DeckApp
             return;
         }
         Log.Info("Läuft. Beenden mit Strg+C.");
+        // Symbol im Infobereich: Linksklick = Oberfläche, Rechtsklick = Menü (öffnen, neu starten, beenden)
+        using var tray = OperatingSystem.IsWindows()
+            ? new TrayIcon(TrayIcon.OpenGui,
+                restart: () => { Log.Info("Neustart über das Symbol im Infobereich"); TrayIcon.StartNewHost(); Shutdown(); },
+                quit: () => { Log.Info("Beendet über das Symbol im Infobereich"); Shutdown(); })
+            : null;
         try
         {
             while (!external.IsCancellationRequested)

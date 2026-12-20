@@ -19,6 +19,7 @@ namespace BullDeck;
 ///   {"t":"ping"}
 ///   {"t":"apps","list":[{"pkg":"…","name":"…"},…]}   startbare Apps (nach „hello“, für „Android-App starten“)
 ///   {"t":"appicon","pkg":"…","data":"&lt;PNG base64&gt;"}  Antwort auf „appicon“ (data leer = kein Symbol)
+///   {"t":"battery","level":87,"charging":true}   Akkustand (beim Verbinden und bei jeder Änderung)
 ///   {"t":"launchFailed","pkg":"…"}              App nicht installiert / nicht startbar
 /// BullDeck → App:
 ///   {"t":"deck","assigned":true,"name":"…","rows":3,"cols":5,"keyPx":180,"orientation":"landscape"}   Raster (bzw. assigned:false = nicht zugeordnet);
@@ -50,6 +51,11 @@ public sealed class TabletServer : IDisposable
     public Action<string, int, bool>? KeyEvent;
     /// <summary>Alle Tasten eines Decks neu schicken.</summary>
     public Action<string>? NeedDeck;
+    /// <summary>Akkustand des Tablets eines Decks hat sich geändert (Deck-Kennung).</summary>
+    public Action<string>? BatteryChanged;
+
+    /// <summary>Akkustand des Tablets dieses Decks (null = nicht verbunden; level -1 = unbekannt).</summary>
+    public (int level, bool charging)? BatteryOf(string deckId) => ActiveFor(deckId) is { } c ? (c.Battery, c.Charging) : null;
 
     readonly string _baseDir;
     readonly int _deviceImageSize;
@@ -324,6 +330,8 @@ public sealed class TabletServer : IDisposable
         public string Orientation = "";
         public bool Active, Welcomed;
         public volatile List<(string pkg, string name)> Apps = [];
+        public volatile int Battery = -1;
+        public volatile bool Charging;
         public readonly Dictionary<string, TaskCompletionSource<byte[]?>> IconWaits = new();
         readonly object _writeLock = new();
         readonly HashSet<string> _cache = [];                      // Bilder, die die App schon hat
@@ -410,6 +418,11 @@ public sealed class TabletServer : IDisposable
                     w?.TrySetResult(png);
                     break;
                 }
+                case "battery":
+                    Battery = Math.Clamp((int?)m["level"] ?? -1, -1, 100);
+                    Charging = (bool?)m["charging"] ?? false;
+                    if (Active && DeckId is { } bd) server.BatteryChanged?.Invoke(bd);
+                    break;
                 case "launchFailed":
                     Log.Warn($"Tablet {Name}: App {(string?)m["pkg"]} ist nicht installiert oder lässt sich nicht starten");
                     break;

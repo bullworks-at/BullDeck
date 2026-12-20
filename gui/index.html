@@ -74,10 +74,15 @@
   /* Deck links so breit wie nötig, der Rest gehört den Einstellungen rechts.
      Rand links/rechts vom Deck: 40 % des früheren Abstands (Fensterbreite − 400 px Einstellungen − Deck) / 2,
      mindestens 12 px. Gerätebreite = 5 Tasten + 4 Lücken à 14 px + Rahmen (≈ 112 px). */
-  main { display: grid; grid-template-columns: auto minmax(360px, 1fr); min-height: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 6px minmax(360px, 34vw); min-height: 0; }
+  /* Trennlinie zwischen Deck und Einstellungen: ziehen = Breite ändern, Doppelklick = zurücksetzen */
+  #splitter { cursor: col-resize; background: transparent; position: relative; touch-action: none; }
+  #splitter::after { content: ""; position: absolute; inset: 0 2px; background: var(--line); border-radius: 1px; }
+  #splitter:hover::after, #splitter.drag::after { background: var(--led); }
   .stage {
-    display: grid; place-items: center; overflow: auto;
-    padding: 28px max(12px, calc((100vw - 512px - 5 * var(--key)) * .2));
+    /* Deck immer mittig im linken Bereich, auch nach Verschieben der Trennlinie; ist es breiter, wird gescrollt */
+    display: grid; place-items: safe center; overflow: auto;
+    padding: 28px 16px;
   }
 
   /* Das Gerät */
@@ -89,14 +94,14 @@
   }
   .grid { display: grid; gap: 14px; }
   .key {
-    width: var(--key); height: var(--key); padding: 0; border-radius: 10px; cursor: pointer; position: relative;
-    border: 1px solid #0F1013; background: #050506;
-    box-shadow: 0 3px 0 #15171A, 0 4px 8px rgba(0,0,0,.35);
-    transition: transform .08s ease, box-shadow .08s ease;
+    /* Rundung wie im Tastenbild (Radius 15 %), damit die schwarzen Ecken des Bilds nicht sichtbar sind */
+    width: var(--key); height: var(--key); padding: 0; border-radius: 15%; cursor: pointer; position: relative;
+    border: 0; background: #050506;
+    transition: transform .08s ease;
   }
-  .key img { width: 100%; height: 100%; border-radius: 9px; display: block; pointer-events: none; }
-  .key:active { transform: translateY(2px); box-shadow: 0 1px 0 #15171A; }
-  .key.selected { outline: 3px solid var(--led); outline-offset: 3px; box-shadow: 0 0 22px 4px var(--led-soft), 0 3px 0 #15171A; }
+  .key img { width: 100%; height: 100%; border-radius: 15%; display: block; pointer-events: none; }
+  .key:active { transform: translateY(1px); }
+  .key.selected { outline: 3px solid var(--led); outline-offset: 3px; box-shadow: 0 0 22px 4px var(--led-soft); }
   .key.drop { outline: 2px dashed var(--led); outline-offset: 3px; }
   .key .badge {
     position: absolute; right: -6px; top: -6px; background: var(--danger); color: #fff; border-radius: 9px;
@@ -110,6 +115,11 @@
   .pane { padding: 20px 22px 28px; }
   .pane h2 { font: 600 19px/1.25 var(--font-display); margin: 0 0 2px; }
   .pane .sub { color: var(--muted); margin: 0 0 18px; }
+  /* Titelleisten „Haupt Konfiguration“ / „Detail Konfiguration“ über die ganze Breite der Spalte */
+  .pane .titlebar { margin: 0 -22px 16px; padding: 7px 22px; background: #E4E7EB; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    font: 600 13px/1.3 var(--font-display); color: #2B3038; }
+  .pane .titlebar:first-child { margin-top: -20px; border-top: 0; }
+  .pane .titlebar.detail { margin-top: 22px; }
   .field { margin-bottom: 14px; }
   .field label { display: block; font-weight: 600; margin-bottom: 5px; }
   .field .help { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
@@ -130,8 +140,11 @@
   .recorder.listening { border-color: var(--led) !important; box-shadow: 0 0 0 3px var(--led-soft); }
   hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
   .saved { color: var(--ok); font-size: 12.5px; min-height: 18px; }
-  .pi-frame { width: 100%; border: 0; border-top: 1px solid var(--line); background: #2D2D2D; flex: 1; min-height: 360px; }
-  .pi-title { padding: 10px 22px; font-weight: 600; border-top: 1px solid var(--line); }
+  .pi-frame { width: 100%; border: 0; background: transparent; flex: 1; min-height: 360px; }
+  .pane.with-pi { padding-bottom: 0; }
+  .pane.with-pi .saved { min-height: 0; }
+  .pane .keyactions { margin-bottom: 18px; }
+  .pane.with-pi .keyactions { margin-bottom: 4px; }
   .empty-pane { padding: 28px 22px; color: var(--muted); }
   .empty-pane strong { color: var(--ink); }
 
@@ -222,7 +235,8 @@
   }
 
   @media (max-width: 860px) {
-    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    main { grid-template-columns: 1fr !important; grid-template-rows: auto 1fr; }
+    #splitter { display: none; }
     aside { border-left: 0; border-top: 1px solid var(--line); }
   }
   @media (prefers-reduced-motion: reduce) { .key { transition: none; } }
@@ -259,6 +273,7 @@
       <p class="offline-note" id="offline" hidden></p>
     </div>
   </section>
+  <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Breite der Einstellungen" title="Ziehen: Breite ändern · Doppelklick: zurücksetzen"></div>
   <aside id="side"></aside>
 </main>
 
@@ -302,6 +317,12 @@
       <label for="dRows">Zeilen</label><input id="dRows" type="number" min="1" step="1">
       <label for="dCols">Spalten</label><input id="dCols" type="number" min="1" step="1">
       <label for="dSize">Tastengröße (px)</label><input id="dSize" type="number" step="1">
+      <label for="dFrame">Buttonrahmen anzeigen</label>
+      <select id="dFrame">
+        <option value="all">Rahmen bei allen Buttons</option>
+        <option value="defined">Rahmen nur bei definierten Buttons</option>
+        <option value="none">kein Rahmen</option>
+      </select>
       <p class="note" id="dLimit" role="status"></p>
       <label for="dTablet" id="dTabletLabel">Tablet</label>
       <select id="dTablet"></select>
@@ -323,6 +344,39 @@
     <div class="dlg-actions">
       <button class="btn primary" id="deckSave">Speichern</button>
       <button class="btn danger" id="deckDelete">Deck löschen …</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="plugins" id="progDlg" aria-labelledby="progDlgTitle">
+  <div class="dlg-head">
+    <h2 id="progDlgTitle">Icon aus Programm</h2>
+    <button class="btn" id="progDlgClose">Abbrechen</button>
+  </div>
+  <div class="dlg-body">
+    <p class="sub">Laufende Programme – das Symbol wird lokal unter icons\programme gespeichert (nicht im Repo).</p>
+    <div id="progList" style="display:grid; gap:4px; max-height:50vh; overflow:auto; margin:8px 0 12px"></div>
+    <div class="msg" id="progMsg" role="status"></div>
+    <div class="dlg-actions">
+      <button class="btn" id="progBrowse">Andere .exe auswählen …</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="plugins" id="subDlg" aria-labelledby="subDlgTitle">
+  <div class="dlg-head">
+    <h2 id="subDlgTitle">Untermenü</h2>
+    <button class="btn" id="subDlgClose">Abbrechen</button>
+  </div>
+  <div class="dlg-body">
+    <form class="deckform" id="subForm" novalidate>
+      <label for="subName">Neues Untermenü</label><input id="subName" maxlength="60" autocomplete="off" placeholder="Name">
+      <label for="subPick">oder wähle aus</label>
+      <select id="subPick"></select>
+    </form>
+    <div class="msg" id="subMsg" role="status"></div>
+    <div class="dlg-actions">
+      <button class="btn primary" id="subOk">Übernehmen</button>
     </div>
   </div>
 </dialog>
@@ -490,7 +544,11 @@ function renderHeader() {
   sel.replaceChildren(...S.pages.map(p => h("option", { value: p, selected: p === S.page }, p === S.startPage ? `${p} (Start)` : p)));
   $("#back").disabled = !S.canBack;
   const st = $("#status");
-  st.replaceChildren(h("span", { class: "dot " + (S.fifineConnected ? "on" : "off") }), h("span", {}, S.fifineConnected ? "Deck verbunden" : "Deck nicht verbunden"));
+  // Status des gerade gewählten Decks (nicht immer des Hardware-Decks)
+  const on = !!S.deck.connected;
+  const what = S.deck.type === "tablet" ? "Tablet" : S.deck.type === "virtual" ? "Fenster" : "Deck";
+  const stText = S.deck.type === "virtual" ? (on ? "Fenster sichtbar" : "Fenster ausgeblendet") : `${what} ${on ? "verbunden" : "nicht verbunden"}`;
+  st.replaceChildren(h("span", { class: "dot " + (on ? "on" : "off") }), h("span", {}, stText));
   const fifine = S.deck.type === "fifine";
   $("#clearDevice").hidden = !fifine;
   const off = $("#offline");
@@ -665,14 +723,15 @@ function renderPanel() {
   // Plugin-Einstellungsseite nicht neu laden, solange es dieselbe Taste/Aktion ist
   const keepPi = k.kind === "plugin" && k.context && k.context === piContext && side.querySelector("iframe");
   const pane = h("div", { class: "pane" });
-  pane.append(h("h2", {}, `Taste ${pos}`), h("p", { class: "sub" }, k.kind === "empty" ? "Leer – Rechtsklick, um eine Aktion zu wählen" : (k.type || "Nur Beschriftung")));
+  pane.append(h("div", { class: "titlebar" }, "Haupt Konfiguration"), h("h2", {}, `Taste ${pos}`), h("p", { class: "sub" }, k.kind === "empty" ? "Leer – Rechtsklick, um eine Aktion zu wählen" : (k.type || "Nur Beschriftung")));
 
   // Aussehen: Anzeigetext, Icon, Hintergrund
   const label = h("textarea", { rows: 2, placeholder: k.kind === "plugin" ? "Titel des Plugins verwenden" : "z. B. Teams" });
   label.value = spec.label ?? "";
   label.addEventListener("input", () => { spec.label = label.value; saveSoon(pos, spec); });
   pane.append(field("Anzeigetext", label, "Neue Zeile mit Enter."));
-  if (k.kind === "plugin") {
+  // Eigene Plugins (bullworks-at) setzen ihren Text selbst – dort keine Textposition
+  if (k.kind === "plugin" && !spec.plugin?.uuid?.startsWith("com.github.bullworks-at.")) {
     // Position des Titels über dem Bild des Plugins (wie „Titelausrichtung“ in der Stream-Deck-App)
     const align = h("select", {},
       h("option", { value: "" }, "Wie vom Plugin vorgesehen"),
@@ -689,21 +748,28 @@ function renderPanel() {
   else iconBox.append(k.kind === "plugin" ? "vom Plugin" : "kein Icon");
   const pick = h("button", { class: "btn", onclick: () => chooseIcon(pos, spec) }, spec.icon ? "Anderes Icon …" : "Icon wählen …");
   const rm = spec.icon ? h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Entfernen") : null;
-  pane.append(h("div", { class: "field" }, h("label", {}, "Icon"), h("div", { class: "row" }, iconBox, pick, rm),
-    spec.icon ? h("div", { class: "help" }, spec.icon) : null));
+  const fromProg = h("button", { class: "btn", onclick: () => openProgDlg(pos, spec) }, "Icon aus Programm …");
+  pane.append(h("div", { class: "field" }, h("label", {}, "Icon"), h("div", { class: "row", style: "flex-wrap:wrap" }, iconBox, pick, fromProg, rm),
+    h("div", { class: "help" }, spec.icon || "--- kein Icon selektiert ---")));
 
   const bg = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(spec.bg || "") ? spec.bg : "#000000" });
   bg.addEventListener("input", () => { spec.bg = bg.value; saveSoon(pos, spec, 250); });
   const bgReset = h("button", { class: "btn", onclick: () => { delete spec.bg; save(pos, spec).then(renderPanel); } }, "Standard");
   pane.append(h("div", { class: "field" }, h("label", {}, "Hintergrund"), h("div", { class: "row" }, bg, bgReset)));
 
-  pane.append(h("hr"));
+  pane.append(h("div", { class: "titlebar detail" }, "Detail Konfiguration"));
+  // Zuerst die Knöpfe Auslösen / Taste leeren (wie bei Programm/Befehl starten)
+  if (k.kind !== "empty") {
+    const actions = h("div", { class: "row keyactions" });
+    actions.append(h("button", { class: "btn", onclick: () => api("/api/press", { pos }) }, "Auslösen"));
+    actions.append(h("button", { class: "btn danger", onclick: () => clearKey(pos) }, "Taste leeren"));
+    pane.append(actions);
+  }
   const t = Array.isArray(spec.action) ? "multi" : spec.action?.type;
   if (k.kind === "opendeck") {
     openDeckFields(pane, pos, spec);
   } else if (k.kind === "plugin") {
     const pl = S.plugins.find(p => p.actions.some(a => a.uuid === spec.plugin.uuid));
-    pane.append(h("p", { class: "sub" }, pl ? `Aktion „${pl.actions.find(a => a.uuid === spec.plugin.uuid).name}“ aus ${pl.name}` : `Plugin fehlt: ${spec.plugin.uuid}`));
     if (pl && !pl.running) pane.append(h("p", { class: "offline-note" }, `${pl.name} läuft nicht${pl.error ? ": " + pl.error : "."}`));
   } else if (t === "hotkey") {
     const rec = h("input", { type: "text", class: "recorder", value: spec.action.keys ?? "", placeholder: "Klicken und Tasten drücken" });
@@ -716,13 +782,23 @@ function renderPanel() {
       if (combo) { rec.value = combo; spec.action.keys = combo; saveSoon(pos, spec, 200); }
     });
     rec.addEventListener("input", () => { spec.action.keys = rec.value.trim(); saveSoon(pos, spec); });
-    pane.append(field("Shortcut", rec, "Ins Feld klicken und die Kombination drücken. Was Windows abfängt (z. B. Win+L), hier eintippen: win+l, ctrl+shift+m, f13, play_pause …"));
+    // Wiederholen: gedrückt halten wiederholt den Shortcut wie die Tastatur (Verzögerung/Rate aus Windows)
+    const rep = h("input", { type: "checkbox", id: "hkRepeat" });
+    rep.checked = spec.action.repeat === true;
+    rep.addEventListener("change", () => { if (rep.checked) spec.action.repeat = true; else delete spec.action.repeat; save(pos, spec); });
+    const row = h("div", { style: "display:flex; gap:12px; align-items:center" }, rec,
+      h("label", { for: "hkRepeat", style: "display:flex; gap:6px; align-items:center; white-space:nowrap; cursor:pointer" }, rep, "Wiederholen"));
+    rec.style.flex = "1";
+    pane.append(field("Shortcut", row, "Ins Feld klicken und die Kombination drücken. Was Windows abfängt (z. B. Win+L), hier eintippen: win+l, ctrl+shift+m, f13, play_pause … "
+      + "„Wiederholen“: gedrückt halten wiederholt den Shortcut so schnell wie die Tastatur (Windows-Einstellung, beim Start von BullDeck gelesen)."));
   } else if (t === "page") {
     const open = h("button", { class: "btn primary", onclick: () => activate(pos) }, `„${spec.action.page}“ öffnen`);
     pane.append(h("div", { class: "field" }, h("label", {}, "Untermenü"), h("div", { class: "row" }, open),
       h("div", { class: "help" }, "Im Untermenü liegt oben links eine Zurück-Taste. Doppelklick auf diese Taste öffnet es ebenfalls.")));
   } else if (t === "back") {
     pane.append(h("p", { class: "sub" }, "Geht zur vorherigen Seite zurück."));
+  } else if (t === "battery") {
+    pane.append(h("p", { class: "sub" }, "Zeigt den Akkustand dieses Tablets in Prozent, der Hintergrund färbt sich: grün, ab 20 % orange, ab 10 % rot; „lädt“ am Kabel. Anzeigetext und Icon werden dabei nicht verwendet."));
   } else if (t === "android") {
     // App auf dem Tablet starten: Auswahl aus den Apps, die das verbundene Tablet meldet
     const apps = S.androidApps ?? [];
@@ -753,11 +829,9 @@ function renderPanel() {
     pane.append(h("div", { class: "field" }, h("label", {}, "Aktion (aus config.json)"), code, err));
   }
 
-  const actions = h("div", { class: "row" });
-  if (k.kind !== "empty") actions.append(h("button", { class: "btn", onclick: () => api("/api/press", { pos }) }, "Auslösen"));
-  if (k.kind !== "empty") actions.append(h("button", { class: "btn danger", onclick: () => clearKey(pos) }, "Taste leeren"));
-  pane.append(actions, h("div", { class: "saved", id: "savednote" }));
+  pane.append(h("div", { class: "saved", id: "savednote" }));
 
+  if (k.kind === "plugin" && k.hasPi && k.context) pane.classList.add("with-pi");
   if (keepPi) {
     side.replaceChild(pane, side.querySelector(".pane"));
     return;
@@ -847,7 +921,7 @@ async function loadInspector(pos, context, side) {
     };
     connect();
   });
-  side.append(h("div", { class: "pi-title" }, "Einstellungen"), frame);
+  side.append(frame);
 }
 
 function comboOf(e) {
@@ -906,9 +980,23 @@ async function pasteKey(pos) {
 async function clearKey(pos) {
   const k = keyOf(pos);
   const sub = k?.spec?.action?.type === "page" ? k.spec.action.page : null;
-  if (sub && !confirm(`Sind Sie sicher?\n\nDie Taste und das Untermenü „${sub}“ werden gelöscht – `
-      + `einschließlich aller weiteren Untermenüs darin. Das lässt sich nicht rückgängig machen.`)) return;
-  S = await api("/api/key", { pos, spec: null });
+  if (!sub) { S = await api("/api/key", { pos, spec: null }); render(); return; }
+  // Untermenü-Taste: prüfen, ob das Untermenü noch woanders verlinkt ist
+  let others = [];
+  try { others = (await api("/api/key/links", { pos })).others || []; } catch { }
+  if (others.length) {
+    const where = others.slice(0, 8).map(o => `• Seite „${o.page}“, Taste ${o.pos}${o.label ? ` („${o.label}“)` : ""}`).join("\n")
+      + (others.length > 8 ? `\n• … und ${others.length - 8} weitere` : "");
+    if (!confirm(`Hinweis: Das Untermenü „${sub}“ wird noch ${others.length === 1 ? "an einer weiteren Stelle" : `an ${others.length} weiteren Stellen`} verwendet:\n\n${where}\n\n`
+        + `Nur diese Taste löschen? Das Untermenü bleibt erhalten.`)) return;
+    S = await api("/api/key", { pos, spec: null, keepSub: true });
+    render();
+    return;
+  }
+  if (!confirm(`Taste „${k.spec.label || sub}“ löschen?`)) return;
+  const withSub = confirm(`Soll auch das Untermenü „${sub}“ gelöscht werden – einschließlich aller weiteren Untermenüs darin?\n\n`
+    + `OK = Untermenü löschen (lässt sich nicht rückgängig machen)\nAbbrechen = Untermenü behalten (später über „Untermenü → oder wähle aus“ wieder verlinkbar)`);
+  S = await api("/api/key", { pos, spec: null, keepSub: !withSub });
   render();
 }
 
@@ -918,6 +1006,39 @@ function closeMenu() { menu.hidden = true; menu.replaceChildren(); }
 document.addEventListener("click", e => { if (!menu.contains(e.target)) closeMenu(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
 window.addEventListener("blur", closeMenu);
+
+// ------------------------------------------------------------ Trennlinie und Fenstergröße merken
+(() => {
+  const mainEl = document.querySelector("main"), split = $("#splitter");
+  const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { } };
+  const load = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const apply = w => { mainEl.style.gridTemplateColumns = w ? `minmax(0, 1fr) 6px ${w}px` : ""; };
+  const clampW = w => Math.round(Math.min(Math.max(w, 300), Math.max(300, innerWidth - 260)));
+  const saved = +load("bulldeck.sideWidth");
+  if (saved) apply(clampW(saved));
+  split.addEventListener("pointerdown", e => {
+    e.preventDefault(); split.setPointerCapture(e.pointerId); split.classList.add("drag");
+    const move = ev => apply(clampW(mainEl.getBoundingClientRect().right - ev.clientX - 3));
+    const up = ev => {
+      split.releasePointerCapture(ev.pointerId); split.classList.remove("drag");
+      split.removeEventListener("pointermove", move); split.removeEventListener("pointerup", up);
+      store("bulldeck.sideWidth", $("#side").getBoundingClientRect().width | 0);
+    };
+    split.addEventListener("pointermove", move); split.addEventListener("pointerup", up);
+  });
+  split.addEventListener("dblclick", () => { apply(0); store("bulldeck.sideWidth", null); });
+
+  // Fenstergröße und -position: BullDeck.exe öffnet das Fenster beim nächsten Mal wieder so
+  let t = 0;
+  const saveWin = () => {
+    const max = outerWidth >= screen.availWidth - 2 && outerHeight >= screen.availHeight - 2;
+    const body = JSON.stringify({ w: outerWidth, h: outerHeight, x: screenX, y: screenY, max });
+    try { fetch("/api/gui/window", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }); } catch { }
+  };
+  addEventListener("resize", () => { clearTimeout(t); t = setTimeout(saveWin, 600); });
+  addEventListener("pagehide", saveWin);
+  setInterval(() => { if (screenX !== saveWin.x || screenY !== saveWin.y) { saveWin.x = screenX; saveWin.y = screenY; saveWin(); } }, 5000);   // Verschieben meldet kein Ereignis
+})();
 
 function mi(text, opts = {}) {
   const b = h("div", { class: "mi" + (opts.danger ? " danger" : ""), role: "menuitem", tabindex: "0", "aria-haspopup": opts.sub ? "menu" : false },
@@ -975,15 +1096,12 @@ function openMenu(pos, x, y) {
     mi("Programm/Befehl starten", { run: set({ label: "Befehl", plugin: { uuid: OD.run, settings: openDeckSettings(OD.run) } }) }),
     mi("Webseite öffnen", { run: set({ label: "Webseite", plugin: { uuid: OD.url, settings: openDeckSettings(OD.url) } }) }),
     mi("Eingabe simulieren", { run: set({ label: "Eingabe", plugin: { uuid: OD.input, settings: openDeckSettings(OD.input) } }) }),
-    mi("Untermenü", { run: async () => {
-      const name = prompt("Name des Untermenüs:", "Untermenü");
-      if (name === null) return;
-      S = await api("/api/submenu", { pos, name }); selected = pos; render();
-    } }),
+    mi("Untermenü", { run: () => openSubDlg(pos) }),
     mi("Zurück", { run: set({ label: "← Zurück", bg: "#333333", action: { type: "back" } }) }),
   ];
   if (S.deck.type === "tablet")
-    standard.push(mi("Android-App starten", { run: set({ label: "App", action: { type: "android", package: "" } }) }));
+    standard.push(mi("Android-App starten", { run: set({ label: "App", action: { type: "android", package: "" } }) }),
+      mi("Akkustand (Tablet)", { run: set({ action: { type: "battery" } }) }));
   const items = [mi("Standard", { sub: standard })];
   const plugins = S.plugins.filter(p => p.actions.length && !p.disabled);
   if (plugins.length) items.push(h("div", { class: "sep" }));
@@ -1059,6 +1177,7 @@ function openDeckDlg(mode) {
   $("#dCopy").replaceChildren(h("option", { value: "" }, "– leeres Deck –"),
     ...S.decks.map(x => h("option", { value: x.id }, `${x.name} (${x.rows}×${x.cols})`)));
   $("#dRows").value = d.rows; $("#dCols").value = d.cols; $("#dSize").value = d.keySize;
+  $("#dFrame").value = d.frame || "none";
   for (const id of ["#dRows", "#dCols", "#dSize"]) $(id).disabled = fifine;
   $("#dSize").min = S.limits.minKeySize; $("#dSize").max = S.limits.maxKeySize;
   $("#deckDelete").hidden = mode === "new" || fifine;
@@ -1102,6 +1221,7 @@ $("#dCopy").addEventListener("change", () => {
   const src = S.decks.find(x => x.id === $("#dCopy").value);
   if (src) {
     $("#dRows").value = src.rows; $("#dCols").value = src.cols; $("#dSize").value = src.keySize;
+    $("#dFrame").value = src.frame || "none";
     if (!$("#dName").value.trim()) $("#dName").value = `${src.name} (Kopie)`;
   }
   checkDeckForm();
@@ -1110,6 +1230,64 @@ $("#dTop").addEventListener("change", showWinOpts);
 for (const id of ["#dRows", "#dCols", "#dSize", "#dType", "#dOrient"]) $(id).addEventListener("input", checkDeckForm);
 $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
 $("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
+
+// Icon aus Programm: Symbol eines laufenden Programms (oder einer .exe) als Icon der Taste übernehmen
+let progTarget = null;
+async function openProgDlg(pos, spec) {
+  progTarget = { pos, spec };
+  $("#progMsg").textContent = "";
+  const list = $("#progList");
+  list.replaceChildren(h("div", { class: "sub" }, "Programme werden gesucht …"));
+  $("#progDlg").showModal();
+  try {
+    const r = await api("/api/programs", {});
+    list.replaceChildren(...(r.programs.length ? r.programs.map(p => h("button", {
+      class: "btn", style: "display:flex; gap:10px; align-items:center; justify-content:flex-start; text-align:left",
+      title: p.path, onclick: () => takeProgIcon({ path: p.path }) },
+      p.icon ? h("img", { src: p.icon, alt: "", style: "width:24px; height:24px" }) : h("span", { style: "width:24px" }), p.name))
+      : [h("div", { class: "sub" }, "Keine Programme mit Fenster gefunden.")]));
+  } catch (e) { list.replaceChildren(); $("#progMsg").textContent = e.message; }
+}
+async function takeProgIcon(body) {
+  try {
+    const r = await api("/api/icon/program", body);
+    if (r.cancel) return;
+    progTarget.spec.icon = r.path;
+    await save(progTarget.pos, progTarget.spec);
+    $("#progDlg").close(); renderPanel();
+  } catch (e) { $("#progMsg").textContent = e.message; }
+}
+$("#progBrowse").addEventListener("click", () => takeProgIcon({ browse: true }));
+$("#progDlgClose").addEventListener("click", () => $("#progDlg").close());
+
+// Untermenü: neues anlegen oder ein vorhandenes auswählen
+const keepLook = sp => Object.fromEntries(["icon", "bg", "fg", "font_size"].filter(k => sp?.[k] != null).map(k => [k, sp[k]]));
+let subPos = 0;
+function openSubDlg(pos) {
+  subPos = pos;
+  $("#subName").value = "";
+  $("#subMsg").textContent = "";
+  const others = S.pages.filter(p => p !== S.page && p !== S.startPage);
+  $("#subPick").replaceChildren(h("option", { value: "" }, others.length ? "– vorhandenes Untermenü –" : "– keine vorhanden –"),
+    ...others.map(p => h("option", { value: p }, p)));
+  $("#subPick").disabled = !others.length;
+  $("#subDlg").showModal();
+  $("#subName").focus();
+}
+$("#subName").addEventListener("input", () => { if ($("#subName").value) $("#subPick").value = ""; });
+$("#subPick").addEventListener("change", () => { if ($("#subPick").value) $("#subName").value = ""; });
+$("#subDlgClose").addEventListener("click", () => $("#subDlg").close());
+$("#subForm").addEventListener("submit", e => { e.preventDefault(); $("#subOk").click(); });
+$("#subOk").addEventListener("click", async () => {
+  const pick = $("#subPick").value, name = $("#subName").value.trim();
+  if (!pick && !name) { $("#subMsg").textContent = "Bitte einen Namen eingeben oder ein Untermenü auswählen."; return; }
+  try {
+    S = pick
+      ? await api("/api/key", { pos: subPos, spec: { ...keepLook(keyOf(subPos).spec), label: keyOf(subPos).spec?.label || pick, action: { type: "page", page: pick } } })   // vorhandenes nur verlinken
+      : await api("/api/submenu", { pos: subPos, name });
+    $("#subDlg").close(); selected = subPos; render();
+  } catch (e) { $("#subMsg").textContent = e.message; }
+});
 $("#deckDlg").addEventListener("close", () => renderHeader());   // Auswahl „Neues Deck“ zurücksetzen
 $("#deckEdit").addEventListener("click", () => openDeckDlg("edit"));
 $("#deckSel").addEventListener("change", async e => {
@@ -1119,7 +1297,7 @@ $("#deckSel").addEventListener("change", async e => {
 });
 $("#deckSave").addEventListener("click", async () => {
   if (!checkDeckForm()) return;
-  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value,
+  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value, frame: $("#dFrame").value,
     window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked },
     tablet: $("#dTablet").value, orientation: $("#dOrient").value };
   try {

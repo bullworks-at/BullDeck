@@ -21,7 +21,7 @@ public sealed partial class DeckApp
     {
         ["media"] = "Medientaste", ["text"] = "Text tippen", ["run"] = "Programm starten", ["brightness"] = "Helligkeit",
         ["sleep"] = "Display aus/an", ["homeassistant"] = "Home Assistant", ["focus"] = "Fenster nach vorne",
-        ["multi"] = "Mehrere Aktionen", ["delay"] = "Pause", ["android"] = "Android-App starten",
+        ["multi"] = "Mehrere Aktionen", ["delay"] = "Pause", ["android"] = "Android-App starten", ["battery"] = "Akkustand (Tablet)",
     };
 
     /// <summary>Webseiten mit Plugins (Plugin-Dialog → „Plugin Webpages“). Nur diese Adressen werden geöffnet.</summary>
@@ -102,7 +102,7 @@ public sealed partial class DeckApp
         if (p == "/api/update") return HttpResponse.Json(Updates.ToJson().ToJsonString());
         if (p == "/api/ping") return HttpResponse.Json(new JsonObject { ["app"] = "BullDeck", ["version"] = Updater.CurrentVersion, ["port"] = Server?.Port }.ToJsonString());
         if (p == "/api/state") { lock (_sync) return HttpResponse.Json(State(GuiView(r.Q("deck"))).ToJsonString()); }
-        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) return Preview(r.Q("deck"), kp);
+        if (p.StartsWith("/img/key/") && int.TryParse(p[9..], out var kp)) return Preview(r.Q("deck"), kp, iconOnly: r.Q("i") == "1");
         if (p == "/img/action") return ActionIcon(r.Q("uuid"));
         if (p == "/img/plugin") return PluginIcon(r.Q("uuid"));
         if (p.StartsWith("/plugins/"))
@@ -136,6 +136,8 @@ public sealed partial class DeckApp
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(gv, body);
             case "/api/key/paste": return PasteKey(gv, body);
+            case "/api/key/links": return SubmenuLinks(gv, body);
+            case "/api/gui/window": return SaveGuiWindow(body);
             case "/api/deck/create": return CreateDeck(body);
             case "/api/deck/update": return UpdateDeck(gv, body);
             case "/api/deck/delete": return DeleteDeck(gv);
@@ -196,6 +198,8 @@ public sealed partial class DeckApp
         if (p == "/api/icon") return SaveIcon(r);
         if (p == "/api/android/icon") return AndroidIcon(body);
         if (p == "/api/icon/browse") return BrowseIcon();
+        if (p == "/api/programs") return ListPrograms();
+        if (p == "/api/icon/program") return IconFromProgram(body);
         return HttpResponse.NotFound;
     }
 
@@ -207,6 +211,7 @@ public sealed partial class DeckApp
         var o = new JsonObject
         {
             ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
+            ["frame"] = (string?)d.Node["frame"] ?? "none",
         };
         if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
         if (d.Type == DeckDef.Tablet) o["orientation"] = (string?)d.Node["orientation"] ?? "";
@@ -231,7 +236,7 @@ public sealed partial class DeckApp
             if (BuiltinAction(spec) is { } builtin)
             {
                 kind = "opendeck";          // eingebaute OpenDeck-Aktion (Starter Pack)
-                type = StarterPack.Actions[builtin.uuid].Name;
+                type = "Standard: " + StarterPack.Actions[builtin.uuid].Name;   // wie im Menü „Standard“
             }
             else if (spec?["plugin"] is JsonObject pl)
             {
@@ -250,6 +255,8 @@ public sealed partial class DeckApp
                 kind = "action";
                 var t = a is JsonArray ? "multi" : (string?)a["type"] ?? "";
                 type = StandardLabels.GetValueOrDefault(t, OtherLabels.GetValueOrDefault(t, t));
+                // Aktionen aus dem Menü „Standard“ (auch Android-App starten, Akkustand) mit „Standard:“ davor
+                if (StandardLabels.ContainsKey(t) || t is "android" or "battery") type = "Standard: " + type;
             }
             else if (spec != null && spec.Count > 0) kind = "label";
             keys.Add(new JsonObject
@@ -303,7 +310,7 @@ public sealed partial class DeckApp
 
     /// <summary>Vorschaubild einer Taste für die Oberfläche. Gezeichnet wird außerhalb von <c>_sync</c>,
     /// damit viele Bildanfragen (große Decks) andere Aktionen wie das Verschieben nicht aufhalten.</summary>
-    HttpResponse Preview(string? deck, int pos)
+    HttpResponse Preview(string? deck, int pos, bool iconOnly = false)
     {
         JsonObject? look; int devSize;
         lock (_sync)
@@ -311,6 +318,9 @@ public sealed partial class DeckApp
             var v = GuiView(deck);
             if (pos < 1 || pos > Def(v).Keys) return HttpResponse.NotFound;
             look = (JsonObject?)PreviewLook(v, pos)?.DeepClone();
+            // Vorschau im Feld „Icon“: nur das eigene Icon, ohne Anzeigetext (wie es ohne Text auf der Taste stünde)
+            if (iconOnly)
+                look = new JsonObject { ["bg"] = (string?)look?["bg"] ?? "#000000", ["icon"] = (string?)look?["icon"] ?? (string?)KeySpec(v, pos)?["icon"] };
             devSize = Cfg.Device.ImageSize;
         }
         const int size = 144;
@@ -324,7 +334,9 @@ public sealed partial class DeckApp
     /// z. B. Teams-Tasten außerhalb einer Besprechung), zeigt die Vorschau das Symbol der Aktion dunkelgrau,
     /// damit man sieht, dass die Taste belegt ist. Gerät, Fenster und Tablets zeigen die Taste weiter leer.
     /// </summary>
-    JsonObject? PreviewLook(DeckView v, int pos)
+    JsonObject? PreviewLook(DeckView v, int pos) => WithFrame(v, pos, PreviewLookRaw(v, pos));
+
+    JsonObject? PreviewLookRaw(DeckView v, int pos)
     {
         var look = Look(v, pos);
         if (look == null || KeySpec(v, pos) is not { } raw || raw["plugin"] is not JsonObject || BuiltinAction(raw) != null) return look;
@@ -504,6 +516,7 @@ public sealed partial class DeckApp
             var d = Cfg.AddDeck((string?)body["name"] ?? "", type, rows, cols, size, from);
             if (type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, new WindowSettings()).ToJson();
             if (type == DeckDef.Tablet) AssignTablet(d, body);
+            SetFrame(d, body);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
@@ -527,6 +540,7 @@ public sealed partial class DeckApp
             if (d.Type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, WindowSettings.Parse(d.Node["window"])).ToJson();
             if (d.Type == DeckDef.Tablet) AssignTablet(d, body);
             Cfg.UpdateDeck(d, (string?)body["name"], rows, cols, size);
+            SetFrame(d, body);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
@@ -536,6 +550,13 @@ public sealed partial class DeckApp
         Tablets?.Reassign();
         RenderPage(v);
         lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
+    }
+
+    /// <summary>Tastenrahmen: "all" | "defined" | "none" (Standard, wird nicht gespeichert).</summary>
+    static void SetFrame(DeckDef d, JsonObject body)
+    {
+        if (body["frame"] is not JsonValue fv || !fv.TryGetValue<string>(out var f)) return;
+        if (f is "all" or "defined") d.Node["frame"] = f; else d.Node.Remove("frame");
     }
 
     /// <summary>POST /api/deck/delete {deck} – Deck mit allen Seiten löschen (nicht das fifine-Deck).</summary>
@@ -558,6 +579,55 @@ public sealed partial class DeckApp
     }
 
     // ------------------------------------------------------------------ Änderungen aus der GUI
+
+    /// <summary>
+    /// Größe und Position des Oberflächenfensters merken (BullDeck.exe öffnet es beim nächsten Mal wieder so).
+    /// Datei: %LOCALAPPDATA%\BullDeck\gui-window.json
+    /// </summary>
+    static HttpResponse SaveGuiWindow(JsonObject body)
+    {
+        int w = Math.Clamp(IntOf(body["w"]) ?? 0, 0, 20000), h = Math.Clamp(IntOf(body["h"]) ?? 0, 0, 20000);
+        if (w < 400 || h < 300) return HttpResponse.Json("{}");
+        var o = new JsonObject
+        {
+            ["w"] = w, ["h"] = h,
+            ["x"] = Math.Clamp(IntOf(body["x"]) ?? 0, -20000, 20000), ["y"] = Math.Clamp(IntOf(body["y"]) ?? 0, -20000, 20000),
+            ["max"] = (bool?)body["max"] ?? false,
+        };
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BullDeck");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "gui-window.json"), o.ToJsonString());
+        }
+        catch (Exception e) { Log.Debug("Fenstergröße nicht gespeichert: " + e.Message); }
+        return HttpResponse.Json("{}");
+    }
+
+    /// <summary>
+    /// Für das Löschen einer Untermenü-Taste: wo das Untermenü (bzw. Untermenüs der Taste) sonst noch verlinkt ist.
+    /// Antwort: {"pages":["…"],"others":[{"page":"…","pos":3,"label":"…"}]}
+    /// </summary>
+    HttpResponse SubmenuLinks(DeckView v, JsonObject body)
+    {
+        lock (_sync)
+        {
+            var def = Def(v);
+            if ((int?)body["pos"] is not int pos || pos < 1 || pos > def.Keys) return HttpResponse.Text("pos fehlt", 400);
+            var key = KeySpec(v, pos);
+            var targets = Config.PageTargets(key).ToHashSet();
+            var others = new JsonArray();
+            foreach (var page in def.PageNames.ToList())
+                for (int p = 1; p <= def.Keys; p++)
+                {
+                    if (page == v.Page && p == pos) continue;
+                    var k = def.GetKey(page, p);
+                    if (k == null || !Config.PageTargets(k).Any(targets.Contains)) continue;
+                    others.Add(new JsonObject { ["page"] = page, ["pos"] = p, ["label"] = ((string?)k["label"] ?? "").Replace("\n", " ").Trim() });
+                }
+            return HttpResponse.Json(new JsonObject { ["pages"] = new JsonArray(targets.Select(t => (JsonNode)t).ToArray()), ["others"] = others }.ToJsonString());
+        }
+    }
 
     HttpResponse SetKeyFromGui(DeckView v, JsonObject body)
     {
@@ -587,7 +657,9 @@ public sealed partial class DeckApp
                 if (spec.Count == 0) spec = null;
             }
             // Wird eine Taste mit Untermenü geleert, verschwinden auch ihre Untermenüs.
-            var removed = spec == null ? def.SubPagesOf(KeySpec(v, pos), v.Page) : [];
+            // keepSub: Nutzer will nur die Taste löschen, das Untermenü bleibt
+            bool keepSub = (bool?)body["keepSub"] ?? false;
+            var removed = spec == null && !keepSub ? def.SubPagesOf(KeySpec(v, pos), v.Page) : [];
             def.SetKey(v.Page, pos, spec);
             v.CommandOutput.Remove((v.Page, pos));
             foreach (var name in removed)
@@ -690,6 +762,46 @@ public sealed partial class DeckApp
         }
         var rel = Path.GetRelativePath(_baseDir, full).Replace('\\', '/');
         return HttpResponse.Json(new JsonObject { ["path"] = rel }.ToJsonString());
+    }
+
+    /// <summary>„Icon aus Programm …“: laufende Programme mit Fenster, je mit kleinem Symbol (Data-URL).</summary>
+    static HttpResponse ListPrograms()
+    {
+        var arr = new JsonArray();
+        foreach (var (name, path) in ProgramIcons.Running())
+        {
+            string? url = null;
+            try { if (ProgramIcons.Png(path, 32) is { } png) url = "data:image/png;base64," + Convert.ToBase64String(png); } catch { }
+            arr.Add(new JsonObject { ["name"] = name, ["path"] = path, ["icon"] = url });
+        }
+        return HttpResponse.Json(new JsonObject { ["programs"] = arr }.ToJsonString());
+    }
+
+    /// <summary>
+    /// Programmsymbol (256 px) als PNG unter icons\programme\ speichern. {path} = .exe, oder {browse:true} = .exe auswählen.
+    /// Antwort: {"path":"icons/programme/…png"} bzw. {"cancel":true}.
+    /// </summary>
+    HttpResponse IconFromProgram(JsonObject body)
+    {
+        var exe = (string?)body["path"];
+        if ((bool?)body["browse"] == true)
+        {
+            try
+            {
+                exe = FileDialog.OpenFile("Programm wählen", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    [("Programme (*.exe)", "*.exe"), ("Alle Dateien", "*.*")]);
+            }
+            catch (Exception e) { return HttpResponse.Text("Dateidialog nicht verfügbar: " + e.Message, 501); }
+            if (exe == null) return HttpResponse.Json("{\"cancel\":true}");
+        }
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return HttpResponse.Text("Programm nicht gefunden", 404);
+        var png = ProgramIcons.Png(exe, 256);
+        if (png == null) return HttpResponse.Text("Dieses Programm hat kein lesbares Symbol.", 422);
+        var dir = Path.Combine(_baseDir, "icons", "programme");
+        Directory.CreateDirectory(dir);
+        var name = string.Concat(Path.GetFileNameWithoutExtension(exe).Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or ' ' ? c : '_'));
+        File.WriteAllBytes(Path.Combine(dir, name + ".png"), png);
+        return HttpResponse.Json(new JsonObject { ["path"] = $"icons/programme/{name}.png" }.ToJsonString());
     }
 
     /// <summary>Symbol einer Android-App vom Tablet holen und unter icons\android\ speichern (für das Tastenbild).</summary>

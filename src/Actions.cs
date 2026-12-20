@@ -44,6 +44,7 @@ public sealed class Actions(DeckApp app, Config cfg)
             case "url": Process.Start(new ProcessStartInfo(S(a, "url")) { UseShellExecute = true }); break;
             case "page": app.ShowPage(view, (string?)a["page"]); break;
             case "back": app.Back(view); break;
+            case "battery": app.Tablets?.NeedDeck?.Invoke(view.Id); break;   // nur neu zeichnen
             case "android":
             {
                 // {"type":"android","package":"com.example","name":"…","deck":"tab2"} – App auf dem Tablet starten

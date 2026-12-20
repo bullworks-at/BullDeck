@@ -77,14 +77,36 @@ static class Program
             {
                 var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BullDeck", "gui");
                 var psi = new ProcessStartInfo(edge) { UseShellExecute = false };
-                foreach (var a in new[] { $"--app={url}", $"--user-data-dir={profile}", "--window-size=1200,800", "--no-first-run", "--no-default-browser-check" })
+                foreach (var a in new[] { $"--app={url}", $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check" })
                     psi.ArgumentList.Add(a);
+                foreach (var a in WindowArgs()) psi.ArgumentList.Add(a);
                 Process.Start(psi);
             }
             else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });   // Ersatz: Standardbrowser
         }
         catch (Exception e) { Error("Oberfläche konnte nicht geöffnet werden:\n" + e.Message + "\n\nIm Browser: " + url); return 1; }
         return 0;
+    }
+
+    /// <summary>Zuletzt gemerkte Fenstergröße/-position (von der Oberfläche gespeichert), sonst 1200×800.</summary>
+    static IEnumerable<string> WindowArgs()
+    {
+        try
+        {
+            var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BullDeck", "gui-window.json");
+            if (File.Exists(f) && JsonNode.Parse(File.ReadAllText(f)) is JsonObject o)
+            {
+                int w = (int?)o["w"] ?? 0, h = (int?)o["h"] ?? 0, x = (int?)o["x"] ?? 0, y = (int?)o["y"] ?? 0;
+                if (w >= 400 && h >= 300)
+                {
+                    var list = new List<string> { $"--window-size={w},{h}", $"--window-position={x},{y}" };
+                    if ((bool?)o["max"] == true) list.Add("--start-maximized");
+                    return list;
+                }
+            }
+        }
+        catch (Exception) { }
+        return ["--window-size=1200,800"];
     }
 
     static string? EdgePath()
