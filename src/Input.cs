@@ -22,6 +22,29 @@ public static class Input
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
     [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out uint value, uint winIni);
+
+    /// <summary>
+    /// Tastenwiederholung wie die physische Tastatur (Windows: Systemsteuerung → Tastatur), einmal beim Start gelesen:
+    /// Verzögerung bis zur ersten Wiederholung und Abstand zwischen den Wiederholungen in ms.
+    /// </summary>
+    public static readonly (int delayMs, int intervalMs) Repeat = ReadRepeat();
+
+    static (int, int) ReadRepeat()
+    {
+        int delay = 500, interval = 33;   // Windows-Standard
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                if (SystemParametersInfoW(0x0016 /* SPI_GETKEYBOARDDELAY */, 0, out var d, 0)) delay = 250 * ((int)Math.Min(d, 3) + 1);
+                if (SystemParametersInfoW(0x000A /* SPI_GETKEYBOARDSPEED */, 0, out var sp, 0))
+                    interval = (int)Math.Round(1000 / (2.5 + Math.Min(sp, 31) * 27.5 / 31));   // 0 → ~2,5/s, 31 → ~30/s
+            }
+        }
+        catch (Exception) { }
+        return (delay, interval);
+    }
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
 

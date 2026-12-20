@@ -45,6 +45,50 @@ public static class Render
     [DllImport(G)] static extern int GdipDrawArc(IntPtr g, IntPtr pen, float x, float y, float w, float h, float start, float sweep);
     [DllImport(G)] static extern int GdipDrawEllipse(IntPtr g, IntPtr pen, float x, float y, float w, float h);
     [DllImport(G)] static extern int GdipDeletePen(IntPtr pen);
+    [DllImport(G)] static extern int GdipCreatePath(int fillMode, out IntPtr path);
+    [DllImport(G)] static extern int GdipAddPathArc(IntPtr path, float x, float y, float w, float h, float start, float sweep);
+    [DllImport(G)] static extern int GdipClosePathFigure(IntPtr path);
+    [DllImport(G)] static extern int GdipDrawPath(IntPtr g, IntPtr pen, IntPtr path);
+    [DllImport(G)] static extern int GdipDeletePath(IntPtr path);
+    [DllImport(G)] static extern int GdipFillPath(IntPtr g, IntPtr brush, IntPtr path);
+    [DllImport(G)] static extern int GdipSetClipPath(IntPtr g, IntPtr path, int combineMode);
+    [DllImport(G)] static extern int GdipResetClip(IntPtr g);
+
+    /// <summary>Eckendurchmesser der Tastenform (Radius 15 % der Tastengröße).</summary>
+    const float CornerShare = 0.30f;
+
+    /// <summary>Abgerundetes Rechteck (Tastenform), um <paramref name="inset"/> nach innen versetzt.</summary>
+    static IntPtr RoundedPath(int size, float inset)
+    {
+        float d = size * CornerShare, x0 = inset, y0 = inset, x1 = size - inset - d, y1 = size - inset - d;
+        GdipCreatePath(0, out var path);
+        GdipAddPathArc(path, x0, y0, d, d, 180, 90);
+        GdipAddPathArc(path, x1, y0, d, d, 270, 90);
+        GdipAddPathArc(path, x1, y1, d, d, 0, 90);
+        GdipAddPathArc(path, x0, y1, d, d, 90, 90);
+        GdipClosePathFigure(path);
+        return path;
+    }
+
+    /// <summary>
+    /// Hintergrund nur innerhalb der abgerundeten Tastenform füllen (Ecken bleiben schwarz) und alles Weitere
+    /// auf diese Form beschneiden – mit und ohne Rahmen gleich.
+    /// </summary>
+    static void DrawShapedKey(IntPtr g, JsonObject? spec, int size, string baseDir, float fontScale)
+    {
+        var path = RoundedPath(size, 0);
+        try
+        {
+            GdipCreateSolidFill(ParseColor((string?)spec?["bg"], 0xFF000000), out var bg);
+            GdipFillPath(g, bg, path);
+            GdipDeleteBrush(bg);
+            GdipSetClipPath(g, path, 0 /* Replace */);
+            DrawKey(g, spec, size, baseDir, fontScale);
+            GdipResetClip(g);
+            DrawFrame(g, spec, size);
+        }
+        finally { GdipDeletePath(path); }
+    }
     [DllImport(G)] static extern int GdipDeleteGraphics(IntPtr g);
     [DllImport(G)] static extern int GdipDisposeImage(IntPtr img);
     [DllImport(G)] static extern int GdipDeleteBrush(IntPtr b);
@@ -148,10 +192,10 @@ public static class Render
         lock (Lock)
         {
             int size = d.ImageSize;
-            var bmp = NewCanvas(size, ParseColor((string?)spec?["bg"], 0xFF000000), out var g);
+            var bmp = NewCanvas(size, 0xFF000000, out var g);
             try
             {
-                DrawKey(g, spec, size, baseDir, fontScale);
+                DrawShapedKey(g, spec, size, baseDir, fontScale);
                 return Encode(bmp, d);
             }
             finally { GdipDeleteGraphics(g); GdipDisposeImage(bmp); }
@@ -166,10 +210,10 @@ public static class Render
     {
         lock (Lock)
         {
-            var bmp = NewCanvas(size, ParseColor((string?)spec?["bg"], 0xFF000000), out var g);
+            var bmp = NewCanvas(size, 0xFF000000, out var g);
             try
             {
-                DrawKey(g, spec, size, baseDir, fontScale);
+                DrawShapedKey(g, spec, size, baseDir, fontScale);
                 GdipFlush(g, 1);
                 var rect = new RectI { W = size, H = size };
                 var data = new BitmapData();
@@ -265,9 +309,13 @@ public static class Render
     [DllImport(G)] static extern int GdipFlush(IntPtr g, int intention);
 
     /// <summary>Inhalt einer Taste (Icon, Beschriftung) auf eine Zeichenfläche der Größe <paramref name="size"/>.</summary>
+    /// <summary>Anteil der Tastengröße für Tasten, die nur ein Icon zeigen (98 von 144 px, wie die Emojis von Teams Control).</summary>
+    public const float IconOnlyShare = 98f / 144f;
+
     static void DrawKey(IntPtr g, JsonObject? spec, int size, string baseDir, float fontScale)
     {
         var label = (string?)spec?["label"] ?? "";
+        if (string.IsNullOrWhiteSpace(label)) label = "";   // nur Leerzeichen/Zeilenumbrüche = kein Anzeigetext → Icon mittig
         var icon = (string?)spec?["icon"];
         // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
         bool overlay = spec?["title_overlay"] is JsonValue ov && ov.TryGetValue<bool>(out var ovb) && ovb;
@@ -278,7 +326,9 @@ public static class Render
             {
                 GdipGetImageWidth(ic, out var w); GdipGetImageHeight(ic, out var h);
                 bool small = label.Length > 0 && !overlay;
-                int box = small ? (int)(size * 0.68) : size;
+                // Nur ein Icon (ohne Text): einheitliche Größe 98/144 der Taste, wie die Emojis von Teams Control.
+                // Plugin-Bilder (Titel liegt darüber) füllen weiter die ganze Taste.
+                int box = small ? (int)(size * 0.68) : overlay ? size : (int)(size * IconOnlyShare);
                 double s = Math.Min((double)box / w, (double)box / h);
                 int dw = (int)(w * s), dh = (int)(h * s);
                 if (spec?["dim"] is JsonValue dv && dv.TryGetValue<bool>(out var dim) && dim)
@@ -315,6 +365,20 @@ public static class Render
                 DrawText(g, label, fs, fg, rect, hasIcon ? 2 : 1);
             }
         }
+    }
+
+    /// <summary>
+    /// Dünner dunkelgrauer Rahmen (Deck-Einstellung „Buttonrahmen anzeigen“) direkt am Rand der abgerundeten Tastenform.
+    /// </summary>
+    static void DrawFrame(IntPtr g, JsonObject? spec, int size)
+    {
+        if (spec?["frame"] is not JsonValue fr || !fr.TryGetValue<bool>(out var frame) || !frame) return;
+        float t = Math.Max(1.5f, size / 60f);   // Strichstärke (144 px → 2,4 px)
+        var path = RoundedPath(size, t / 2);    // ganz am Rand, Strich liegt vollständig im Bild
+        GdipCreatePen1(0xFF5A5A5A, t, 2 /* Pixel */, out var pen);
+        GdipDrawPath(g, pen, path);
+        GdipDeletePen(pen);
+        GdipDeletePath(path);
     }
 
     /// <summary>Kalibrierbild: Nummer, gelber Pfeil oben, rote Ecke oben links.</summary>
