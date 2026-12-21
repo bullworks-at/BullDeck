@@ -20,6 +20,23 @@ public sealed record WindowSettings
     public int? Y { get; init; }
     /// <summary>Gerätename des Bildschirms (z. B. \\.\DISPLAY1).</summary>
     public string Monitor { get; init; } = "";
+    /// <summary>Hintergrundfarbe des Deck-Fensters (#RRGGBB): Ränder, Abstände und Ecken der Tasten.</summary>
+    public string Color { get; init; } = "#000000";
+
+    /// <summary>Farbe prüfen: nur #RRGGBB, sonst null.</summary>
+    public static string? CleanColor(string? c) =>
+        c is { Length: 7 } && c[0] == '#' && c.Skip(1).All(Uri.IsHexDigit) ? c.ToUpperInvariant() : null;
+
+    /// <summary>Farbe als Win32-COLORREF (0x00BBGGRR).</summary>
+    public uint ColorRef
+    {
+        get
+        {
+            var c = CleanColor(Color) ?? "#000000";
+            uint rgb = Convert.ToUInt32(c[1..], 16);
+            return ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
+        }
+    }
 
     public static readonly string[] Edges = ["left", "right", "top", "bottom", "float"];
 
@@ -33,6 +50,7 @@ public sealed record WindowSettings
         {
             Show = B("show", true), Topmost = B("topmost", true), Reserve = B("reserve", false),
             Edge = Edges.Contains(edge) ? edge : "right", X = I("x"), Y = I("y"), Monitor = (string?)o?["monitor"] ?? "",
+            Color = CleanColor((string?)o?["color"]) ?? "#000000",
         };
     }
 
@@ -42,6 +60,7 @@ public sealed record WindowSettings
         if (X is int x) o["x"] = x;
         if (Y is int y) o["y"] = y;
         if (Monitor.Length > 0) o["monitor"] = Monitor;
+        if (Color != "#000000") o["color"] = Color;
         return o;
     }
 }
@@ -184,8 +203,12 @@ public sealed class DeckWindows : IDisposable
 sealed class DeckWindow
 {
     const string ClassName = "BullDeckVirtualDeck";
-    const uint Background = 0x1E1E1E, GripColor = 0x3C3C3C, GripLine = 0x8A8A8A, PressedFrame = 0xD7D7D7;
-    const int GapDip = 4, GripDip = 12, StripDip = 6;
+    // Aussehen wie in der Tablet-App (BullDeck-tablet, DeckGridView): schwarzer Hintergrund, 8 dip Abstand,
+    // gedrückte Taste mit weißem, abgerundetem Rahmen (3 dip) entlang der Tastenform
+    // Hintergrund: einstellbar je Deck (WindowSettings.Color, Standard schwarz)
+    uint Background => _s.ColorRef;
+    const uint GripColor = 0x3C3C3C, GripLine = 0x8A8A8A;
+    const int GapDip = 8, GripDip = 12, StripDip = 6, PressedDip = 3;
     const uint WM_APPBAR = W.WM_APP + 2;
 
     static W.WndProc? _proc;           // Verweis halten, sonst räumt der GC den Rückruf weg
@@ -518,16 +541,9 @@ sealed class DeckWindow
                     catch (Exception e) { Log.Debug("Deck-Fenster zeichnen: " + e.Message); px = new byte[_keyPx * _keyPx * 4]; }
                     _pixels[pos] = px;
                 }
-                Blit(hdc, k.left, k.top, _keyPx, px);
-                if (pos == _pressed)
-                {
-                    // gedrückt: heller Rahmen
-                    int b = Px(2);
-                    Fill(hdc, new W.RECT { left = k.left, top = k.top, right = k.right, bottom = k.top + b }, PressedFrame);
-                    Fill(hdc, new W.RECT { left = k.left, top = k.bottom - b, right = k.right, bottom = k.bottom }, PressedFrame);
-                    Fill(hdc, new W.RECT { left = k.left, top = k.top, right = k.left + b, bottom = k.bottom }, PressedFrame);
-                    Fill(hdc, new W.RECT { left = k.right - b, top = k.top, right = k.right, bottom = k.bottom }, PressedFrame);
-                }
+                // gedrückt: weißer, abgerundeter Rahmen wie auf dem Tablet
+                if (Background != 0) px = WithCorners(px, _keyPx, Background);
+                Blit(hdc, k.left, k.top, _keyPx, pos == _pressed ? WithPressedFrame(px, _keyPx, Px(PressedDip)) : px);
             }
         }
         finally { W.EndPaint(_hwnd, ref ps); }
@@ -540,6 +556,61 @@ sealed class DeckWindow
         var br = W.CreateSolidBrush(c);
         W.FillRect(hdc, ref r, br);
         W.DeleteObject(br);
+    }
+
+    /// <summary>
+    /// Kopie des Tastenbilds mit weißem Rahmen (Breite <paramref name="width"/>) entlang der abgerundeten
+    /// Tastenform, geglättet. Entspricht dem Rahmen der gedrückten Taste in der Tablet-App.
+    /// </summary>
+    static byte[] WithPressedFrame(byte[] src, int size, int width)
+    {
+        var px = (byte[])src.Clone();
+        float half = size / 2f, r = Render.CornerRadius(size);
+        float ri = Math.Max(r - width, 0), hi = half - width;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float fx = x + 0.5f - half, fy = y + 0.5f - half;
+                float cov = Math.Clamp(0.5f - RoundRectDist(fx, fy, half, r), 0, 1) - Math.Clamp(0.5f - RoundRectDist(fx, fy, hi, ri), 0, 1);
+                if (cov <= 0) continue;
+                int i = (y * size + x) * 4;
+                for (int ch = 0; ch < 3; ch++) px[i + ch] = (byte)(px[i + ch] + (255 - px[i + ch]) * cov);
+                px[i + 3] = 255;
+            }
+        return px;
+    }
+
+    /// <summary>
+    /// Ecken außerhalb der abgerundeten Tastenform (im Tastenbild schwarz) in der Hintergrundfarbe
+    /// <paramref name="colorRef"/> (0x00BBGGRR) einfärben, geglättet.
+    /// </summary>
+    static byte[] WithCorners(byte[] src, int size, uint colorRef)
+    {
+        var px = (byte[])src.Clone();
+        byte r = (byte)(colorRef & 0xFF), g = (byte)((colorRef >> 8) & 0xFF), b = (byte)((colorRef >> 16) & 0xFF);
+        float half = size / 2f, rad = Render.CornerRadius(size);
+        int band = (int)MathF.Ceiling(rad) + 1;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                if ((x >= band && x < size - band) || (y >= band && y < size - band)) continue;   // nur die Ecken
+                float cov = Math.Clamp(0.5f + RoundRectDist(x + 0.5f - half, y + 0.5f - half, half, rad), 0, 1);
+                if (cov <= 0) continue;
+                int i = (y * size + x) * 4;   // BGRA
+                px[i] = (byte)(px[i] + (b - px[i]) * cov);
+                px[i + 1] = (byte)(px[i + 1] + (g - px[i + 1]) * cov);
+                px[i + 2] = (byte)(px[i + 2] + (r - px[i + 2]) * cov);
+                px[i + 3] = 255;
+            }
+        return px;
+    }
+
+    /// <summary>Abstand eines Punkts (relativ zur Mitte) zum Rand eines abgerundeten Quadrats; negativ = innen.</summary>
+    static float RoundRectDist(float x, float y, float half, float radius)
+    {
+        float qx = Math.Abs(x) - (half - radius), qy = Math.Abs(y) - (half - radius);
+        float outside = MathF.Sqrt(Math.Max(qx, 0) * Math.Max(qx, 0) + Math.Max(qy, 0) * Math.Max(qy, 0));
+        return outside + Math.Min(Math.Max(qx, qy), 0) - radius;
     }
 
     static void Blit(nint hdc, int x, int y, int size, byte[] bgra)

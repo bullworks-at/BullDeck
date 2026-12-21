@@ -51,20 +51,48 @@ public sealed class Updater
         ["installing"] = Installing,
     };
 
-    /// <summary>Beim Start und danach alle 6 Stunden nachsehen.</summary>
+    static readonly TimeSpan Interval = TimeSpan.FromDays(7);
+    static string StateFile => Path.Combine(AppPaths.DataRoot, "bulldeck-data", "bulldeck-update.json");
+
+    /// <summary>
+    /// Nur beim Start nachsehen, und nur wenn die letzte Prüfung eine Woche oder länger her ist. Das Ergebnis
+    /// (neueste Version, Release, Paket) wird gespeichert und gilt bis zur nächsten Prüfung.
+    /// </summary>
     public void StartPeriodic(Action onChange)
     {
+        LoadState();
+        if (CheckedAt is { } t && DateTime.Now - t < Interval) return;
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(5));
-            while (true)
-            {
-                var before = (LatestVersion, Error);
-                await CheckAsync();
-                if ((LatestVersion, Error) != before) onChange();
-                await Task.Delay(TimeSpan.FromHours(6));
-            }
+            await CheckAsync();
+            onChange();
         });
+    }
+
+    void LoadState()
+    {
+        try
+        {
+            if (!File.Exists(StateFile)) return;
+            var j = JsonNode.Parse(File.ReadAllText(StateFile));
+            if (DateTime.TryParse((string?)j?["checked"], null, System.Globalization.DateTimeStyles.RoundtripKind, out var t)) CheckedAt = t;
+            LatestVersion = (string?)j?["latest"]; ReleaseUrl = (string?)j?["release"]; _assetUrl = (string?)j?["asset"]; Error = (string?)j?["error"];
+        }
+        catch (Exception e) { Log.Debug("bulldeck-update.json: " + e.Message); }
+    }
+
+    void SaveState()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
+            File.WriteAllText(StateFile, new JsonObject
+            {
+                ["checked"] = CheckedAt?.ToString("o"), ["latest"] = LatestVersion, ["release"] = ReleaseUrl, ["asset"] = _assetUrl, ["error"] = Error,
+            }.ToJsonString());
+        }
+        catch (Exception e) { Log.Debug("bulldeck-update.json speichern: " + e.Message); }
     }
 
     public async Task CheckAsync()
@@ -79,6 +107,7 @@ public sealed class Updater
                 // privates Repository oder noch kein Release
                 LatestVersion = null; ReleaseUrl = null; _assetUrl = null;
                 Error = "Kein öffentlicher Release gefunden";
+                SaveState();
                 return;
             }
             r.EnsureSuccessStatusCode();
@@ -90,6 +119,7 @@ public sealed class Updater
                 .FirstOrDefault(u => u != null && u.EndsWith(AssetSuffix, StringComparison.OrdinalIgnoreCase));
             Error = _assetUrl == null ? "Im neuesten Release fehlt das Paket BullDeck-win-x64.zip" : null;
             if (UpdateAvailable) Log.Info($"Neue Version verfügbar: {LatestVersion} (installiert: {CurrentVersion})");
+            SaveState();
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
@@ -202,7 +232,7 @@ public sealed class Updater
             var dash = s.IndexOf('-');
             var core = dash >= 0 ? s[..dash] : s;
             var parts = core.Split('.').ToList();
-            while (parts.Count < 3) parts.Add("0");          // „1.2“ = „1.2.0“
+            while (parts.Count < 4) parts.Add("0");          // „1.2“ = „1.2.0.0“ (Plugins nutzen 4 Stellen)
             if (!Version.TryParse(string.Join('.', parts.Take(4)), out var v)) v = new Version(0, 0, 0);
             return (v, dash >= 0);
         }

@@ -149,6 +149,7 @@ public sealed partial class DeckApp
                 catch (Exception e) when (e is FormatException or OverflowException)
                 { return HttpResponse.Json(new JsonObject { ["error"] = e.Message }.ToJsonString()); }
             case "/api/plugin/delete": return DeletePlugin(gv, body);
+            case "/api/plugin/update": return UpdatePlugin(body, (string?)body["deck"]);
             case "/api/plugin/enable":
             {
                 // {uuid, enabled}: Plugin aktivieren/deaktivieren – Tasten und Einstellungen bleiben erhalten
@@ -164,6 +165,15 @@ public sealed partial class DeckApp
             case "/api/update/open-repo":
                 PluginHost.OpenUrl(Updater.RepoUrl);
                 return HttpResponse.Json("{}");
+            case "/api/update/check-all":
+            {
+                // Rechtsklick auf den Update-Knopf: BullDeck und alle Plugins sofort prüfen (unabhängig von der Woche)
+                List<Plugin> list;
+                lock (_sync) list = Plugins.Plugins.ToList();
+                Task.WaitAll([Updates.CheckAsync(), PluginUpdates.CheckAsync(list)], TimeSpan.FromSeconds(90));
+                NotifyGui(new JsonObject { ["event"] = "plugins" });
+                lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
+            }
             case "/api/update/check":
                 Updates.CheckAsync().Wait(TimeSpan.FromSeconds(40));
                 return HttpResponse.Json(Updates.ToJson().ToJsonString());
@@ -212,6 +222,8 @@ public sealed partial class DeckApp
         {
             ["id"] = d.Id, ["name"] = d.Name, ["type"] = d.Type, ["rows"] = d.Rows, ["cols"] = d.Cols, ["keySize"] = d.KeySize,
             ["frame"] = (string?)d.Node["frame"] ?? "none",
+            ["frameColor"] = (string?)d.Node["frameColor"] ?? "#5A5A5A",
+            ["keyColor"] = (string?)d.Node["keyColor"] ?? "#000000",
         };
         if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
         if (d.Type == DeckDef.Tablet) o["orientation"] = (string?)d.Node["orientation"] ?? "";
@@ -273,6 +285,8 @@ public sealed partial class DeckApp
                 ["uuid"] = pl.Uuid, ["name"] = pl.Name, ["category"] = pl.Category, ["running"] = pl.Running, ["error"] = pl.Error,
                 ["disabled"] = pl.Disabled,
                 ["version"] = pl.Version, ["author"] = pl.Author, ["url"] = pl.Url,
+                ["update"] = PluginUpdates.Available(pl)?.Version,
+                ["latest"] = PluginUpdates.Latest(pl),
                 ["folder"] = Path.GetRelativePath(SamePath(Path.GetDirectoryName(pl.Dir.TrimEnd(Path.DirectorySeparatorChar)) ?? "", PluginsDir) ? AppPaths.DataRoot : _appDir, pl.Dir).Replace('\\', '/'),
                 ["keys"] = pl.Actions.Sum(a => usage.GetValueOrDefault(a.Uuid)),
                 ["icon"] = $"/img/plugin?uuid={Uri.EscapeDataString(pl.Uuid)}",
@@ -478,7 +492,11 @@ public sealed partial class DeckApp
     {
         if (body["window"] is not JsonObject w) return old;
         bool? B(string k) => w[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
-        return old with { Show = B("show") ?? old.Show, Topmost = B("topmost") ?? old.Topmost, Reserve = B("reserve") ?? old.Reserve };
+        return old with
+        {
+            Show = B("show") ?? old.Show, Topmost = B("topmost") ?? old.Topmost, Reserve = B("reserve") ?? old.Reserve,
+            Color = WindowSettings.CleanColor((string?)w["color"]) ?? old.Color,
+        };
     }
 
     /// <summary>
@@ -517,6 +535,8 @@ public sealed partial class DeckApp
             if (type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, new WindowSettings()).ToJson();
             if (type == DeckDef.Tablet) AssignTablet(d, body);
             SetFrame(d, body);
+            SetFrameColor(d, body);
+            SetKeyColor(d, body);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
@@ -541,6 +561,8 @@ public sealed partial class DeckApp
             if (d.Type == DeckDef.Tablet) AssignTablet(d, body);
             Cfg.UpdateDeck(d, (string?)body["name"], rows, cols, size);
             SetFrame(d, body);
+            SetFrameColor(d, body);
+            SetKeyColor(d, body);
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
@@ -557,6 +579,22 @@ public sealed partial class DeckApp
     {
         if (body["frame"] is not JsonValue fv || !fv.TryGetValue<string>(out var f)) return;
         if (f is "all" or "defined") d.Node["frame"] = f; else d.Node.Remove("frame");
+    }
+
+    /// <summary>Buttonfarbe (#RRGGBB) für alle Deck-Arten: Hintergrund von Tasten ohne eigene Farbe; Standard schwarz wird nicht gespeichert.</summary>
+    static void SetKeyColor(DeckDef d, JsonObject body)
+    {
+        if (body["keyColor"] is not JsonValue cv || !cv.TryGetValue<string>(out var c)) return;
+        c = WindowSettings.CleanColor(c) ?? "#000000";
+        if (c == "#000000") d.Node.Remove("keyColor"); else d.Node["keyColor"] = c;
+    }
+
+    /// <summary>Rahmenfarbe (#RRGGBB) für alle Deck-Arten; Standard dunkelgrau #5A5A5A wird nicht gespeichert.</summary>
+    static void SetFrameColor(DeckDef d, JsonObject body)
+    {
+        if (body["frameColor"] is not JsonValue cv || !cv.TryGetValue<string>(out var c)) return;
+        c = WindowSettings.CleanColor(c) ?? "#5A5A5A";
+        if (c == "#5A5A5A") d.Node.Remove("frameColor"); else d.Node["frameColor"] = c;
     }
 
     /// <summary>POST /api/deck/delete {deck} – Deck mit allen Seiten löschen (nicht das fifine-Deck).</summary>
@@ -866,10 +904,32 @@ public sealed partial class DeckApp
     HttpResponse ImportPlugin(HttpRequest r)
     {
         if (r.Body.Length == 0) return HttpResponse.Text("Keine Datei erhalten.", 400);
-        var name = Path.GetFileName(r.Q("name") ?? "plugin.streamDeckPlugin");
+        return InstallPackage(r.Body, Path.GetFileName(r.Q("name") ?? "plugin.streamDeckPlugin"), r.Q("deck"));
+    }
+
+    /// <summary>
+    /// POST /api/plugin/update {uuid} – neue Version von GitHub laden (aus der wöchentlichen Prüfung) und
+    /// wie beim Importieren einspielen: Tasten und Einstellungen bleiben.
+    /// </summary>
+    HttpResponse UpdatePlugin(JsonObject body, string? deck)
+    {
+        var uuid = (string?)body["uuid"];
+        Plugin? pl;
+        lock (_sync) pl = Plugins.Plugins.FirstOrDefault(x => string.Equals(x.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
+        if (pl == null) return HttpResponse.Text("Plugin nicht gefunden.", 404);
+        if (PluginUpdates.Available(pl) is not { } info) return HttpResponse.Text($"Für „{pl.Name}“ gibt es kein Update.", 409);
+        byte[] data;
+        try { data = PluginUpdates.DownloadAsync(info).GetAwaiter().GetResult(); }
+        catch (Exception e) { return HttpResponse.Text($"Download von GitHub fehlgeschlagen: {e.Message}", 502); }
+        Log.Info($"Plugin-Update: {pl.Name} {pl.Version} → {info.Version}");
+        return InstallPackage(data, info.AssetName, deck);
+    }
+
+    HttpResponse InstallPackage(byte[] data, string name, string? deck)
+    {
         Directory.CreateDirectory(PluginsDir);
         string staged;
-        try { staged = PluginPackage.Extract(r.Body, name, PluginsDir); }
+        try { staged = PluginPackage.Extract(data, name, PluginsDir); }
         catch (InvalidDataException e) { return HttpResponse.Text(e.Message, 400); }
         var stagingRoot = Path.GetDirectoryName(staged)!;
         try
@@ -908,7 +968,7 @@ public sealed partial class DeckApp
             NotifyGui(new JsonObject { ["event"] = "plugins" });
             lock (_sync)
             {
-                var st = State(GuiView(r.Q("deck")));
+                var st = State(GuiView(deck));
                 st["imported"] = new JsonObject { ["uuid"] = added.Uuid, ["name"] = added.Name, ["replaced"] = replaced, ["error"] = added.Error };
                 return HttpResponse.Json(st.ToJsonString());
             }
