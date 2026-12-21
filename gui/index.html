@@ -186,6 +186,22 @@
     border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
   }
   dialog.plugins::backdrop { background: rgba(30,32,37,.35); }
+  /* Farbauswahl (ersetzt das kleine Fenster des Browsers): Fläche, Farbton, Vorschläge, RGB */
+  dialog.plugins.colordlg { width: min(440px, calc(100vw - 40px)); }
+  .cp-sv { position: relative; height: 170px; border-radius: 8px; overflow: hidden; cursor: crosshair; touch-action: none; }
+  .cp-sv canvas { width: 100%; height: 100%; display: block; }
+  .cp-sv .cp-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; }
+  .cp-row { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+  .cp-preview { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
+  .cp-hue { flex: 1; -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+  .cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid #1D2025; }
+  .cp-label { font-weight: 600; margin: 16px 0 6px; }
+  .cp-swatches { display: grid; grid-template-columns: repeat(auto-fill, 30px); gap: 8px; }
+  .cp-swatches button { width: 30px; height: 30px; border-radius: 7px; border: 1px solid rgba(0,0,0,.18); padding: 0; cursor: pointer; }
+  .cp-swatches button:hover, .cp-swatches button:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+  .cp-rgb { display: grid; grid-template-columns: repeat(3, 1fr) 1.4fr; gap: 8px; margin-top: 16px; }
+  .cp-rgb label { display: grid; gap: 3px; text-align: center; font-size: 12.5px; color: var(--muted); }
+  .cp-rgb input { width: 100%; box-sizing: border-box; text-align: center; padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
   .dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
   .dlg-head h2 { font: 600 19px/1.25 var(--font-display); margin: 0; }
   .dlg-head .btn:last-child { margin-left: auto; }
@@ -374,6 +390,31 @@
     <div class="msg" id="progMsg" role="status"></div>
     <div class="dlg-actions">
       <button class="btn" id="progBrowse">Andere .exe auswählen …</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="plugins colordlg" id="colorDlg" aria-labelledby="colorDlgTitle">
+  <div class="dlg-head">
+    <h2 id="colorDlgTitle">Farbe wählen</h2>
+    <button class="btn" id="colorDlgClose">Abbrechen</button>
+  </div>
+  <div class="dlg-body">
+    <div class="cp-sv" id="cpSv"><canvas width="400" height="170"></canvas><div class="cp-dot" id="cpDot"></div></div>
+    <div class="cp-row">
+      <div class="cp-preview" id="cpPreview"></div>
+      <input type="range" class="cp-hue" id="cpHue" min="0" max="360" step="1" aria-label="Farbton">
+    </div>
+    <div class="cp-label">Vorgeschlagene Farben</div>
+    <div class="cp-swatches" id="cpSwatches"></div>
+    <div class="cp-rgb">
+      <label>R<input id="cpR" type="number" min="0" max="255"></label>
+      <label>G<input id="cpG" type="number" min="0" max="255"></label>
+      <label>B<input id="cpB" type="number" min="0" max="255"></label>
+      <label>Hex<input id="cpHex" type="text" maxlength="7" spellcheck="false"></label>
+    </div>
+    <div class="dlg-actions" style="margin-top:16px">
+      <button class="btn primary" id="cpApply">Übernehmen</button>
     </div>
   </div>
 </dialog>
@@ -969,6 +1010,8 @@ async function loadInspector(pos, context, side) {
   const frame = h("iframe", { class: "pi-frame", src: info.url, title: "Einstellungen des Plugins" });
   frame.addEventListener("load", () => {
     const w = frame.contentWindow;
+    // Farbfelder der Plugin-Seite auf die BullDeck-Farbauswahl umleiten (gleiche Herkunft, daher erlaubt)
+    try { hookColorInputs(frame.contentDocument); } catch { }
     let tries = 0;
     const connect = () => {
       try {
@@ -1345,6 +1388,110 @@ async function takeProgIcon(body) {
 $("#progBrowse").addEventListener("click", () => takeProgIcon({ browse: true }));
 $("#progDlgClose").addEventListener("click", () => $("#progDlg").close());
 $("#progDlg").addEventListener("close", () => clearInterval(progTimer));
+
+// ------------------------------------------------------------ Farbauswahl
+// Ersetzt das Farbfenster des Browsers für alle <input type="color"> – auch in den Einstellungsseiten der Plugins.
+// Vorschläge: bei jedem Öffnen neu aus der Konfiguration (alle dort verwendeten Farben, häufigste zuerst),
+// danach die Farben, die BullDeck und die eigenen Plugins fest verwenden.
+const COLOR_DEFAULTS = [
+  ["#000000", "Schwarz (Standard-Hintergrund, Buttonfarbe)"], ["#FFFFFF", "Weiß (Schrift)"], ["#333333", "Taste „Zurück“"],
+  ["#5A5A5A", "Tastenrahmen / Rand der gewählten Taste (Sound Control)"], ["#9E9E9E", "Akkustand unbekannt (Schrift)"],
+  ["#2E7D32", "Akkustand gut / lädt"], ["#EF6C00", "Akkustand ab 20 %"], ["#C62828", "Akkustand ab 10 % / Mikrofon an / Diktieren"],
+  ["#1E8E3E", "Mikrofon stumm (Sound Control)"], ["#CDEBD6", "Mikrofon stumm, gedämpft"], ["#FFD9D9", "Mikrofon an, gedämpft"],
+  ["#56B4E9", "Akzent blau (Balken, Symbole)"], ["#9AA0A8", "Gedämpftes Grau"], ["#34373D", "Balken-Hintergrund"],
+  ["#F5A524", "Claude-Nutzung ab 80 %"], ["#E5484D", "Claude-Nutzung ab 100 %"], ["#6B7280", "Grau (Teams Control)"], ["#9CA3AF", "Hellgrau (Teams Control)"],
+  ["#F5C542", "Favoriten-Stern / Ordner (Browser-Favoriten)"], ["#2C2C2C", "Favoriten-Menü dunkel"], ["#F9F9F9", "Favoriten-Menü hell"],
+];
+let cpTarget = null, cpH = 0, cpS = 0, cpV = 0;
+const hex2 = n => n.toString(16).padStart(2, "0");
+function cpRgb() {
+  const f = n => { const k = (n + cpH / 60) % 6; return cpV - cpV * cpS * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255));
+}
+function cpSetHex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return false;
+  const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (d) cpH = 60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+  cpS = max ? d / max : 0; cpV = max;
+  return true;
+}
+function cpHexNow() { return "#" + cpRgb().map(hex2).join(""); }
+function cpDraw(skip) {
+  const c = $("#cpSv canvas"), x = c.getContext("2d");
+  x.fillStyle = `hsl(${cpH},100%,50%)`; x.fillRect(0, 0, c.width, c.height);
+  let g = x.createLinearGradient(0, 0, c.width, 0); g.addColorStop(0, "#fff"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
+  g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "#000"); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
+  $("#cpDot").style.left = (cpS * 100) + "%"; $("#cpDot").style.top = ((1 - cpV) * 100) + "%";
+  const hex = cpHexNow(), [r, gg, b] = cpRgb();
+  $("#cpPreview").style.background = hex;
+  if (skip !== "hue") $("#cpHue").value = Math.round(cpH);
+  if (skip !== "rgb") { $("#cpR").value = r; $("#cpG").value = gg; $("#cpB").value = b; }
+  if (skip !== "hex") $("#cpHex").value = hex.toUpperCase();
+}
+const WHERE_NAMES = { bg: "Hintergrund", fg: "Schrift", frameColor: "Rahmenfarbe", keyColor: "Buttonfarbe", color: "Farbe", background: "Hintergrund" };
+async function openColorDlg(input) {
+  cpTarget = input;
+  cpSetHex(input.value) || cpSetHex("#000000");
+  cpDraw();
+  $("#colorDlg").showModal();
+  // Kästchen jedes Mal neu: zuerst die in der Konfiguration verwendeten Farben, dann die festen
+  const seen = new Set(), items = [];
+  try {
+    const r = await api("/api/colors", {});
+    for (const c of r.colors) {
+      seen.add(c.color);
+      const where = c.where.split(", ").filter(Boolean).map(w => WHERE_NAMES[w] || w).join(", ");
+      items.push([c.color, `Verwendet ${c.count}× (${where || "Konfiguration"})`]);
+    }
+  } catch { }
+  for (const [c, name] of COLOR_DEFAULTS) if (!seen.has(c.toUpperCase())) { seen.add(c.toUpperCase()); items.push([c, name]); }
+  // Reihenfolge wie der Farbton-Regler (rot → gelb → grün → cyan → blau → magenta);
+  // Grautöne (kaum Sättigung) zuerst, von dunkel nach hell. Gleicher Farbton: dunkel vor hell.
+  const key = c => {
+    const n = parseInt(c.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b), sat = max ? d / max : 0;
+    const hue = !d ? 0 : 60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    return sat < 0.12 ? [0, 0, max] : [1, Math.round(hue / 6), max];   // Farbton in 6°-Stufen, damit ähnliche zusammenstehen
+  };
+  items.sort((a, b) => { const x = key(a[0]), y = key(b[0]); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+  $("#cpSwatches").replaceChildren(...items.map(([c, name]) =>
+    h("button", { type: "button", style: `background:${c}`, title: `${name} – ${c}`, "aria-label": `${name} ${c}`, onclick: () => { cpSetHex(c); cpApply(); } })));
+}
+function cpApply() {
+  const t = cpTarget; if (!t) return;
+  t.value = cpHexNow();
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.dispatchEvent(new Event("change", { bubbles: true }));
+  $("#colorDlg").close();
+}
+(() => {
+  const sv = $("#cpSv");
+  const pick = e => { const r = sv.getBoundingClientRect(); cpS = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); cpV = 1 - Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)); cpDraw(); };
+  sv.addEventListener("pointerdown", e => { sv.setPointerCapture(e.pointerId); pick(e); });
+  sv.addEventListener("pointermove", e => { if (sv.hasPointerCapture(e.pointerId)) pick(e); });
+  $("#cpHue").addEventListener("input", e => { cpH = +e.target.value; cpDraw("hue"); });
+  for (const id of ["#cpR", "#cpG", "#cpB"]) $(id).addEventListener("input", () => {
+    const v = ["#cpR", "#cpG", "#cpB"].map(i => Math.max(0, Math.min(255, parseInt($(i).value, 10) || 0)));
+    cpSetHex("#" + v.map(hex2).join("")); cpDraw("rgb");
+  });
+  $("#cpHex").addEventListener("input", e => { if (cpSetHex(e.target.value.trim())) cpDraw("hex"); });
+  $("#cpApply").addEventListener("click", cpApply);
+  $("#colorDlgClose").addEventListener("click", () => $("#colorDlg").close());
+})();
+/** Farbfelder eines Dokuments (GUI oder Plugin-Seite) auf die eigene Farbauswahl umleiten. */
+function hookColorInputs(doc) {
+  const open = e => {
+    const t = e.target;
+    if (!(t instanceof doc.defaultView.HTMLInputElement) || t.type !== "color" || t.disabled) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); e.stopPropagation();
+    openColorDlg(t);
+  };
+  doc.addEventListener("click", open, true);
+  doc.addEventListener("keydown", open, true);
+}
+hookColorInputs(document);
 
 // Untermenü: neues anlegen oder ein vorhandenes auswählen
 const keepLook = sp => Object.fromEntries(["icon", "bg", "fg", "font_size"].filter(k => sp?.[k] != null).map(k => [k, sp[k]]));
