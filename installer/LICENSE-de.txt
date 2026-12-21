@@ -1,0 +1,130 @@
+﻿Hinweis: Dies ist eine nicht amtliche deutsche Übersetzung der PolyForm Strict License 1.0.0. Rechtlich verbindlich ist allein der englische Originaltext, der unten folgt.
+
+Erforderlicher Hinweis: Copyright (c) 2026 bullworks-at (https://github.com/bullworks-at)
+
+# PolyForm Strict License 1.0.0 (deutsche Übersetzung)
+
+<https://polyformproject.org/licenses/strict/1.0.0>
+
+## Annahme
+
+Um nach diesen Bedingungen eine Lizenz zu erhalten, musst du ihnen zustimmen – als verbindliche Pflichten und zugleich als Bedingungen für alle deine Lizenzen.
+
+## Urheberrechtliche Lizenz
+
+Der Lizenzgeber gewährt dir eine urheberrechtliche Lizenz für die Software, mit ihr für jeden erlaubten Zweck alles zu tun, was sonst sein Urheberrecht an ihr verletzen würde – ausgenommen, die Software weiterzugeben oder sie zu verändern bzw. neue Werke auf ihrer Grundlage zu schaffen.
+
+## Patentlizenz
+
+Der Lizenzgeber gewährt dir eine Patentlizenz für die Software. Sie umfasst die Patentansprüche, die der Lizenzgeber lizenzieren kann oder künftig lizenzieren kann und die du durch die Nutzung der Software verletzen würdest.
+
+## Nicht-kommerzielle Zwecke
+
+Jeder nicht-kommerzielle Zweck ist ein erlaubter Zweck.
+
+## Persönliche Nutzung
+
+Persönliche Nutzung für Forschung, Experimente und Tests zum Nutzen des öffentlichen Wissens, für das eigene Lernen, private Unterhaltung, Hobbyprojekte, Liebhabereien oder religiöse Praxis, ohne absehbare kommerzielle Anwendung, ist Nutzung für einen erlaubten Zweck.
+
+## Nicht-kommerzielle Organisationen
+
+Die Nutzung durch gemeinnützige Organisationen, Bildungseinrichtungen, öffentliche Forschungseinrichtungen, Organisationen für öffentliche Sicherheit oder Gesundheit, Umweltschutzorganisationen oder staatliche Einrichtungen ist Nutzung für einen erlaubten Zweck – unabhängig davon, woher ihre Mittel stammen und welche Pflichten sich aus dieser Finanzierung ergeben.
+
+## Gesetzlich erlaubte Nutzung
+
+Das Gesetz kann dir Rechte zur erlaubten Nutzung der Software einräumen (z. B. „Fair Use“). Diese Bedingungen schränken sie nicht ein.
+
+## Keine weiteren Rechte
+
+Diese Bedingungen erlauben dir nicht, deine Lizenzen jemand anderem zu unterlizenzieren oder zu übertragen, und hindern den Lizenzgeber nicht daran, anderen Lizenzen zu erteilen. Aus diesen Bedingungen ergeben sich keine weiteren Lizenzen.
+
+## Patentverteidigung
+
+Wenn du schriftlich behauptest, dass die Software ein Patent verletzt oder zu einer Patentverletzung beiträgt, endet deine Patentlizenz für die Software nach diesen Bedingungen sofort. Erhebt dein Unternehmen eine solche Behauptung, endet deine Patentlizenz sofort für Arbeiten im Auftrag deines Unternehmens.
+
+## Verstöße
+
+Wirst du zum ersten Mal schriftlich darauf hingewiesen, dass du gegen diese Bedingungen verstoßen oder mit der Software etwas getan hast, das nicht von deinen Lizenzen gedeckt ist, können deine Lizenzen dennoch fortbestehen, wenn du innerhalb von 32 Tagen nach dem Hinweis diese Bedingungen vollständig einhältst und praktische Schritte unternimmst, um frühere Verstöße zu beheben. Andernfalls enden alle deine Lizenzen sofort.
+
+## Keine Haftung
+
+***Soweit gesetzlich zulässig, wird die Software so bereitgestellt, wie sie ist, ohne jede Gewährleistung oder Zusicherung, und der Lizenzgeber haftet dir gegenüber nicht für Schäden, die aus diesen Bedingungen oder aus der Nutzung oder Beschaffenheit der Software entstehen – gleich auf welcher Rechtsgrundlage.***
+
+## Begriffe
+
+Der **Lizenzgeber** ist die Person oder Organisation, die diese Bedingungen anbietet, und die **Software** ist die Software, die der Lizenzgeber unter diesen Bedingungen bereitstellt.
+
+**Du** bezeichnet die Person oder Organisation, die diesen Bedingungen zustimmt.
+
+**Dein Unternehmen** ist jede juristische Person, jedes Einzelunternehmen oder jede sonstige Organisation, für die du arbeitest, sowie alle Organisationen, die diese Organisation beherrschen, von ihr beherrscht werden oder mit ihr unter gemeinsamer Beherrschung stehen. **Beherrschung** bedeutet das Eigentum an im Wesentlichen allen Vermögenswerten einer Organisation oder die Befugnis, ihre Leitung und Ausrichtung durch Stimmrecht, Vertrag oder auf andere Weise zu bestimmen. Die Beherrschung kann unmittelbar oder mittelbar sein.
+
+**Deine Lizenzen** sind alle Lizenzen, die dir nach diesen Bedingungen für die Software gewährt werden.
+
+**Nutzung** ist alles, was du mit der Software tust und wofür du eine deiner Lizenzen brauchst.
+
+
+================================================================================
+Englischer Originaltext (verbindlich)
+================================================================================
+
+Required Notice: Copyright (c) 2026 bullworks-at (https://github.com/bullworks-at)
+
+# PolyForm Strict License 1.0.0
+
+<https://polyformproject.org/licenses/strict/1.0.0>
+
+## Acceptance
+
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose, other than distributing the software or making changes or new works based on the software.
+
+## Patent License
+
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else.  These terms do not imply any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice.  Otherwise, all your licenses end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
+
+**You** refers to the individual or entity agreeing to these terms.
+
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization.  **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.

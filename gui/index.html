@@ -152,6 +152,8 @@
   /* Plugin-Liste: passt sie nicht in eine Zeile, geht es in der nächsten weiter (wie ein Zeilenumbruch) */
   footer { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 6px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; }
   footer .pl { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+  footer .pl .upbox { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; border: 1.5px solid #1A73E8; border-radius: 999px; }
+  footer .pl .uptext { color: #1A73E8; font-weight: 600; }
   a.plink { color: inherit; text-decoration: underline; text-decoration-color: #9AA0A8; text-underline-offset: 2px; }
   a.plink:hover { color: var(--ink); text-decoration-color: currentColor; }
   a.plink:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; border-radius: 2px; }
@@ -207,6 +209,9 @@
   .wopts { grid-column: 1 / -1; display: grid; gap: 6px; }
   .wopts[hidden] { display: none; }
   .wopts label { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
+  .colorpick { display: flex; gap: 8px; align-items: center; }
+  .colorpick[hidden] { display: none; }
+  .colorpick input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   .wopts input { margin-top: 3px; }
   .dlg-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .dlg-actions .danger { margin-left: auto; color: var(--danger); }
@@ -323,6 +328,12 @@
         <option value="defined">Rahmen nur bei definierten Buttons</option>
         <option value="none">kein Rahmen</option>
       </select>
+      <label for="dFrameColor">Rahmenfarbe</label>
+      <span class="colorpick"><input type="color" id="dFrameColor" value="#5a5a5a"> <button type="button" class="btn" id="dFrameColorReset">Standard</button></span>
+      <label for="dKeyColor">Buttonfarbe</label>
+      <span class="colorpick"><input type="color" id="dKeyColor" value="#000000"> <button type="button" class="btn" id="dKeyColorReset">Schwarz</button></span>
+      <label for="dColor" id="dColorLabel">Hintergrundfarbe</label>
+      <span class="colorpick" id="dColorRow"><input type="color" id="dColor" value="#000000"> <button type="button" class="btn" id="dColorReset">Schwarz</button></span>
       <p class="note" id="dLimit" role="status"></p>
       <label for="dTablet" id="dTabletLabel">Tablet</label>
       <select id="dTablet"></select>
@@ -513,6 +524,29 @@ document.querySelectorAll("a[data-webpage]").forEach(a => a.addEventListener("cl
   e.preventDefault();
   api("/api/plugin/webpage", { id: a.dataset.webpage }).catch(() => window.open(a.href, "_blank", "noopener"));
 }));
+// Rechtsklick auf den Update-Knopf: Menü „Alles auf Updates prüfen“ (BullDeck und alle Plugins)
+$("#updateBtn").addEventListener("contextmenu", e => {
+  e.preventDefault();
+  menu.replaceChildren(mi("Alles auf Updates prüfen", { run: checkAllUpdates }));
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + "px";
+  menu.querySelector(".mi")?.focus();
+});
+async function checkAllUpdates() {
+  const v = $("#version"), b = $("#updateBtn");
+  v.textContent = "Prüfe auf Updates …"; b.disabled = true;
+  try {
+    S = await api("/api/update/check-all", {});
+    render();
+    const n = S.plugins.filter(p => p.update).length + (S.update?.available ? 1 : 0);
+    b.title = n ? `${n} Update${n > 1 ? "s" : ""} verfügbar` : "Alles ist aktuell";
+    v.textContent = (S.update?.current ? `Version ${S.update.current} – ` : "") + (n ? `${n} Update${n > 1 ? "s" : ""} verfügbar` : "alles aktuell");
+    setTimeout(renderUpdate, 6000);
+  } catch (err) { v.textContent = "Prüfung fehlgeschlagen: " + err.message; setTimeout(renderUpdate, 6000); }
+  finally { b.disabled = false; }
+}
 $("#updateBtn").addEventListener("click", () => {
   const u = S.update || {};
   if (!u.available) { openRepo(); return; }
@@ -568,7 +602,10 @@ function renderPlugins() {
   const manage = h("button", { class: "btn manage", onclick: openPluginDlg }, "Plugins verwalten …");
   if (!S.plugins.length) f.replaceChildren(h("span", {}, "Keine Plugins installiert."), manage);
   else f.replaceChildren(h("span", {}, "Plugins:"), ...S.plugins.map(p => h("span", { class: "pl", title: p.error || "" },
-    h("span", { class: "dot " + (p.running ? "on" : "off") }), pluginName(p), p.disabled ? h("span", { class: "sub" }, " (aus)") : p.error ? h("span", { class: "err" }, `– ${p.error}`) : null)), manage);
+    // Update verfügbar: Punkt und Name abgerundet eingerahmt, daneben der Hinweis
+    p.update ? h("span", { class: "upbox", title: `Version ${p.update} verfügbar (installiert: ${p.version})` }, h("span", { class: "dot " + (p.running ? "on" : "off") }), pluginName(p))
+      : h("span", { class: "dot " + (p.running ? "on" : "off") }), p.update ? null : pluginName(p),
+    p.update ? h("span", { class: "uptext" }, "Update verfügbar") : null, p.disabled ? h("span", { class: "sub" }, " (aus)") : p.error ? h("span", { class: "err" }, `– ${p.error}`) : null)), manage);
   if ($("#pluginDlg").open) renderPluginList();
 }
 
@@ -592,12 +629,13 @@ function renderPluginList() {
   }
   list.replaceChildren(...S.plugins.map(p => {
     const uses = p.keys === 1 ? "1 Taste" : `${p.keys} Tasten`;
-    const meta = [`Version ${p.version}`, p.author, p.keys ? `auf ${uses}` : "nicht belegt"].filter(Boolean).join(", ");
+    const meta = [`Version ${p.version}` + (p.latest ? ` (neueste auf GitHub: ${p.latest})` : ""), p.author, p.keys ? `auf ${uses}` : "nicht belegt"].filter(Boolean).join(", ");
     const status = p.disabled ? h("div", { class: "meta" }, "Deaktiviert – Tasten bleiben erhalten.")
       : p.error ? h("div", { class: "err" }, p.error) : !p.running ? h("div", { class: "err" }, "läuft nicht") : null;
     const li = h("li", {}, h("div", { class: "prow" },
       h("img", { src: p.icon, alt: "", onerror: function () { this.replaceWith(h("span", { class: "ph" })); } }),
       h("div", { class: "pinfo" }, h("strong", {}, pluginName(p)), h("div", { class: "meta", title: p.folder }, meta), status),
+      p.update ? h("button", { class: "btn primary", title: `Version ${p.update} von GitHub laden und installieren`, onclick: () => updatePlugin(p) }, `Update ${p.update}`) : null,
       h("button", { class: "btn", onclick: () => enablePlugin(p, !!p.disabled) }, p.disabled ? "Aktivieren" : "Deaktivieren"),
       h("button", { class: "btn danger", "aria-expanded": confirmUuid === p.uuid ? "true" : "false",
         onclick: () => { confirmUuid = confirmUuid === p.uuid ? null : p.uuid; renderPluginList(); } }, "Löschen …")));
@@ -612,6 +650,15 @@ function renderPluginList() {
     }
     return li;
   }));
+}
+
+async function updatePlugin(p) {
+  setPluginMsg(`Lade „${p.name}“ ${p.update} von GitHub …`);
+  try {
+    S = await api("/api/plugin/update", { uuid: p.uuid });
+    render();
+    setPluginMsg(`„${p.name}“ ist auf Version ${p.update} aktualisiert. Tasten und Einstellungen sind geblieben.`, "ok");
+  } catch (e) { setPluginMsg(e.message, "bad"); }
 }
 
 async function enablePlugin(p, enabled) {
@@ -1102,13 +1149,17 @@ function openMenu(pos, x, y) {
   if (S.deck.type === "tablet")
     standard.push(mi("Android-App starten", { run: set({ label: "App", action: { type: "android", package: "" } }) }),
       mi("Akkustand (Tablet)", { run: set({ action: { type: "battery" } }) }));
+  // Untermenüs von Standard und Sound Control alphabetisch
+  const abc = (a, b) => a.localeCompare(b, "de", { sensitivity: "base" });
+  standard.sort((a, b) => abc(a.textContent, b.textContent));
   const items = [mi("Standard", { sub: standard })];
   const plugins = S.plugins.filter(p => p.actions.length && !p.disabled);
   if (plugins.length) items.push(h("div", { class: "sep" }));
   for (const p of plugins)
     items.push(mi(p.name, {
       icon: p.icon, note: p.running ? null : "läuft nicht",
-      sub: p.actions.map(a => mi(a.name, { icon: a.icon, run: set({ plugin: { uuid: a.uuid } }) })),
+      sub: (/sound control/i.test(p.name) ? [...p.actions].sort((a, b) => abc(a.name, b.name)) : p.actions)
+        .map(a => mi(a.name, { icon: a.icon, run: set({ plugin: { uuid: a.uuid } }) })),
     }));
   // Kopieren / Einfügen – auch in ein anderes Deck; Untermenüs werden mitkopiert
   const sub = k.spec?.action?.type === "page";
@@ -1178,11 +1229,14 @@ function openDeckDlg(mode) {
     ...S.decks.map(x => h("option", { value: x.id }, `${x.name} (${x.rows}×${x.cols})`)));
   $("#dRows").value = d.rows; $("#dCols").value = d.cols; $("#dSize").value = d.keySize;
   $("#dFrame").value = d.frame || "none";
+  $("#dFrameColor").value = (d.frameColor || "#5A5A5A").toLowerCase();
+  $("#dKeyColor").value = (d.keyColor || "#000000").toLowerCase();
   for (const id of ["#dRows", "#dCols", "#dSize"]) $(id).disabled = fifine;
   $("#dSize").min = S.limits.minKeySize; $("#dSize").max = S.limits.maxKeySize;
   $("#deckDelete").hidden = mode === "new" || fifine;
   const win = d.window || { show: true, topmost: true, reserve: false };
   $("#dShow").checked = win.show; $("#dTop").checked = win.topmost; $("#dReserve").checked = win.reserve;
+  $("#dColor").value = (win.color || "#000000").toLowerCase();
   $("#dOrient").value = mode === "new" ? "landscape" : (d.orientation ?? "");
   fillTablets(d);
   showWinOpts();
@@ -1211,11 +1265,15 @@ function fillTablets(d) {
 function showWinOpts() {
   const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
   $("#dWin").hidden = type !== "virtual";
+  $("#dColorLabel").hidden = $("#dColorRow").hidden = type !== "virtual";
   $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = type !== "tablet";
   $("#dOrient").hidden = $("#dOrientLabel").hidden = type !== "tablet";
   $("#dReserve").disabled = !$("#dTop").checked;
 }
 $("#dType").addEventListener("change", showWinOpts);
+$("#dColorReset").addEventListener("click", () => { $("#dColor").value = "#000000"; });
+$("#dKeyColorReset").addEventListener("click", () => { $("#dKeyColor").value = "#000000"; });
+$("#dFrameColorReset").addEventListener("click", () => { $("#dFrameColor").value = "#5a5a5a"; });
 // Beim Kopieren Raster und Tastengröße des Vorbilds vorschlagen
 $("#dCopy").addEventListener("change", () => {
   const src = S.decks.find(x => x.id === $("#dCopy").value);
@@ -1297,8 +1355,8 @@ $("#deckSel").addEventListener("change", async e => {
 });
 $("#deckSave").addEventListener("click", async () => {
   if (!checkDeckForm()) return;
-  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value, frame: $("#dFrame").value,
-    window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked },
+  const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value, frame: $("#dFrame").value, frameColor: $("#dFrameColor").value, keyColor: $("#dKeyColor").value,
+    window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked, color: $("#dColor").value },
     tablet: $("#dTablet").value, orientation: $("#dOrient").value };
   try {
     if (deckDlgMode === "new") {

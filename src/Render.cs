@@ -57,6 +57,9 @@ public static class Render
     /// <summary>Eckendurchmesser der Tastenform (Radius 15 % der Tastengröße).</summary>
     const float CornerShare = 0.30f;
 
+    /// <summary>Eckenradius der abgerundeten Tastenform bei <paramref name="size"/> Pixeln.</summary>
+    internal static float CornerRadius(int size) => size * CornerShare / 2;
+
     /// <summary>Abgerundetes Rechteck (Tastenform), um <paramref name="inset"/> nach innen versetzt.</summary>
     static IntPtr RoundedPath(int size, float inset)
     {
@@ -368,14 +371,18 @@ public static class Render
     }
 
     /// <summary>
-    /// Dünner dunkelgrauer Rahmen (Deck-Einstellung „Buttonrahmen anzeigen“) direkt am Rand der abgerundeten Tastenform.
+    /// Dünner Rahmen (Deck-Einstellung „Buttonrahmen anzeigen“) direkt am Rand der abgerundeten Tastenform.
+    /// Farbe aus <c>frame_color</c> (#RRGGBB, Deck-Einstellung „Rahmenfarbe“), sonst dunkelgrau.
     /// </summary>
     static void DrawFrame(IntPtr g, JsonObject? spec, int size)
     {
         if (spec?["frame"] is not JsonValue fr || !fr.TryGetValue<bool>(out var frame) || !frame) return;
         float t = Math.Max(1.5f, size / 60f);   // Strichstärke (144 px → 2,4 px)
         var path = RoundedPath(size, t / 2);    // ganz am Rand, Strich liegt vollständig im Bild
-        GdipCreatePen1(0xFF5A5A5A, t, 2 /* Pixel */, out var pen);
+        uint color = 0xFF5A5A5A;
+        if ((string?)spec["frame_color"] is { Length: 7 } fc && fc[0] == '#' && uint.TryParse(fc[1..], System.Globalization.NumberStyles.HexNumber, null, out var rgb))
+            color = 0xFF000000 | rgb;
+        GdipCreatePen1(color, t, 2 /* Pixel */, out var pen);
         GdipDrawPath(g, pen, path);
         GdipDeletePen(pen);
         GdipDeletePath(path);

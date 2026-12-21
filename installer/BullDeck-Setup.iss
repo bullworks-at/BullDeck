@@ -48,7 +48,7 @@ CloseApplications=no
 RestartApplications=no
 
 [Languages]
-Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"; LicenseFile: "LICENSE-de.txt"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]

@@ -493,9 +493,15 @@ public sealed partial class DeckApp
     {
         var mode = (string?)Def(v).Node["frame"];
         bool frame = mode == "all" || (mode == "defined" && KeySpec(v, pos) != null);
-        if (!frame) return look;
+        // Buttonfarbe des Decks: Hintergrund für alle Tasten ohne eigene Hintergrundfarbe (auch leere)
+        var keyColor = (string?)Def(v).Node["keyColor"];
+        bool color = keyColor != null && look?["bg"] == null;
+        if (!frame && !color) return look;
         var r = look == null ? new JsonObject() : (JsonObject)look.DeepClone();
+        if (color) r["bg"] = keyColor;
+        if (!frame) return r;
         r["frame"] = true;
+        if ((string?)Def(v).Node["frameColor"] is { } fc) r["frame_color"] = fc;
         return r;
     }
 
@@ -594,7 +600,7 @@ public sealed partial class DeckApp
     }
 
     static string Sig(JsonObject? e) =>
-        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align", "frame" }.Select(k => e[k]?.ToJsonString() ?? ""));
+        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align", "frame", "frame_color" }.Select(k => e[k]?.ToJsonString() ?? ""));
 
     /// <summary>Tasten eines Decks neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
     void RenderKeys(DeckView v, IEnumerable<int> positions, bool force = false)
@@ -1019,6 +1025,8 @@ public sealed partial class DeckApp
         StartTablets();
         RenderAll();
         Updates.StartPeriodic(() => NotifyGui(new JsonObject { ["event"] = "update" }));
+        PluginUpdates.CheckOnStart(() => { lock (_sync) return Plugins.Plugins.ToList(); },
+            () => NotifyGui(new JsonObject { ["event"] = "plugins" }));
     }
 
     bool TryOpenDeck()
@@ -1069,6 +1077,8 @@ public sealed partial class DeckApp
 
     readonly CancellationTokenSource _shutdown = new();
     public readonly Updater Updates = new();
+    /// <summary>Suche nach neuen Plugin-Versionen beim Start, höchstens einmal pro Woche (installiert wird nur über den Knopf „Update“).</summary>
+    public readonly PluginUpdates PluginUpdates = new();
 
     /// <summary>BullDeck geordnet beenden (z. B. für ein Update).</summary>
     public void Shutdown() => _shutdown.Cancel();
