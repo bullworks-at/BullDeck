@@ -29,25 +29,78 @@ public static class ProgramIcons
         public int pad0, pad1, pad2, pad3;
     }
 
-    /// <summary>Laufende Programme mit Fenster (je .exe einmal): Anzeigename und Pfad, sortiert nach Name.</summary>
+    /// <summary>
+    /// Laufende Programme mit sichtbarem Fenster (je .exe einmal): Anzeigename und Pfad, sortiert nach Name.
+    /// Geht über die sichtbaren Hauptfenster (EnumWindows) statt über Process.MainWindowHandle, damit auch Programme
+    /// mit mehreren Prozessen (Teams, Edge, Office), Apps aus dem Store (ApplicationFrameHost) und Programme mit
+    /// Administratorrechten (Pfad über QueryFullProcessImageName) erscheinen.
+    /// </summary>
     public static List<(string name, string path)> Running()
     {
         var list = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in Process.GetProcesses())
-            using (p)
+        if (!OperatingSystem.IsWindows()) return [];
+        uint self = (uint)Environment.ProcessId;
+        EnumWindows((h, _) =>
+        {
+            try
             {
-                try
+                if (!IsWindowVisible(h) || GetWindow(h, 4 /* GW_OWNER */) != IntPtr.Zero) return true;
+                long ex = GetWindowLongPtrW(h, -20 /* GWL_EXSTYLE */).ToInt64();
+                if ((ex & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return true;
+                if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int cloaked, 4) == 0 && cloaked != 0) return true;   // versteckte Store-Fenster
+                if (GetWindowTextLengthW(h) == 0) return true;
+                GetWindowThreadProcessId(h, out uint pid);
+                // Store-Apps: Rahmenfenster gehört ApplicationFrameHost, das eigentliche Programm steckt im Kindfenster
+                var exe = ExePath(pid);
+                if (exe != null && Path.GetFileName(exe).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (p.MainWindowHandle == IntPtr.Zero || p.MainModule?.FileName is not { } exe || list.ContainsKey(exe)) continue;
-                    string name;
-                    try { name = FileVersionInfo.GetVersionInfo(exe).FileDescription?.Trim() ?? ""; } catch { name = ""; }
-                    if (name.Length == 0) name = p.ProcessName;
-                    list[exe] = name;
+                    string? inner = null;
+                    EnumChildWindows(h, (c, _) =>
+                    {
+                        GetWindowThreadProcessId(c, out uint cp);
+                        if (cp != pid && ExePath(cp) is { } p) { inner = p; return false; }
+                        return true;
+                    }, IntPtr.Zero);
+                    exe = inner;
                 }
-                catch (Exception) { }   // fremde/geschützte Prozesse
+                if (exe == null || pid == self || list.ContainsKey(exe)) return true;
+                string name;
+                try { name = FileVersionInfo.GetVersionInfo(exe).FileDescription?.Trim() ?? ""; } catch { name = ""; }
+                if (name.Length == 0) name = Path.GetFileNameWithoutExtension(exe);
+                list[exe] = name;
             }
+            catch (Exception) { }   // Fenster inzwischen geschlossen o. Ä.
+            return true;
+        }, IntPtr.Zero);
         return list.Select(kv => (kv.Value, kv.Key)).OrderBy(x => x.Value, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
+
+    /// <summary>Pfad der .exe eines Prozesses – auch bei Prozessen mit Administratorrechten (eingeschränkter Zugriff genügt).</summary>
+    static string? ExePath(uint pid)
+    {
+        var hp = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (hp == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new System.Text.StringBuilder(1024);
+            int len = sb.Capacity;
+            return QueryFullProcessImageNameW(hp, 0, sb, ref len) ? sb.ToString() : null;
+        }
+        finally { CloseHandle(hp); }
+    }
+
+    delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll")] static extern int GetWindowTextLengthW(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr hp, int flags, System.Text.StringBuilder name, ref int size);
 
     /// <summary>Programmsymbol als PNG in der gewünschten Größe (null, wenn nicht lesbar).</summary>
     public static byte[]? Png(string exe, int size)
