@@ -26,6 +26,11 @@ public sealed class Updater
     public string? Error { get; private set; }
     public DateTime? CheckedAt { get; private set; }
     public bool Installing { get; private set; }
+    /// <summary>Fortschritt beim Aktualisieren (für die Oberfläche): Schritt, geladene und gesamte Bytes, Datei.</summary>
+    public string? Phase { get; private set; }
+    public long Done { get; private set; }
+    public long Total { get; private set; }
+    public string? FileName { get; private set; }
     string? _assetUrl;
 
     public bool UpdateAvailable => LatestVersion != null && _assetUrl != null && Compare(LatestVersion, CurrentVersion) > 0;
@@ -49,6 +54,7 @@ public sealed class Updater
         ["release"] = ReleaseUrl,
         ["error"] = Error,
         ["installing"] = Installing,
+        ["phase"] = Phase, ["done"] = Done, ["total"] = Total, ["file"] = FileName,
     };
 
     static readonly TimeSpan Interval = TimeSpan.FromDays(7);
@@ -146,50 +152,96 @@ public sealed class Updater
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(dir);
             var zip = Path.Combine(dir, $"BullDeck-{LatestVersion}.zip");
+            FileName = Path.GetFileName(new Uri(_assetUrl).AbsolutePath);
+            Phase = "download"; Done = 0; Total = 0;
             using (var http = CreateHttp())
             using (var r = await http.GetAsync(_assetUrl, HttpCompletionOption.ResponseHeadersRead))
             {
                 r.EnsureSuccessStatusCode();
+                Total = r.Content.Headers.ContentLength ?? 0;
                 await using var f = File.Create(zip);
-                await r.Content.CopyToAsync(f);
+                await using var net = await r.Content.ReadAsStreamAsync();
+                var buf = new byte[81920];
+                int n;
+                while ((n = await net.ReadAsync(buf)) > 0) { await f.WriteAsync(buf.AsMemory(0, n)); Done += n; }
             }
+            Phase = "extract";
             var src = Path.Combine(dir, LatestVersion!);
             ExtractSafe(zip, src);
+            Phase = "restart";
             if (!File.Exists(Path.Combine(src, "BullDeckHost.exe")) || !File.Exists(Path.Combine(src, "gui", "index.html")))
                 throw new InvalidDataException("Das heruntergeladene Paket ist unvollständig.");
 
             var script = Path.Combine(dir, "update.cmd");
             var log = Path.Combine(dataDir, "logs", "update.log");
-            File.WriteAllText(script, UpdateScript(src, appDir.TrimEnd('\\'), Environment.ProcessId, log), new UTF8Encoding(false));
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            File.WriteAllText(script, UpdateScript(src, appDir.TrimEnd('\\'), Environment.ProcessId, log, LatestVersion!, zip), new UTF8Encoding(false));
             StartDetached(script);
             Log.Info($"Update auf {LatestVersion}: BullDeck wird beendet und neu gestartet");
             return LatestVersion!;
         }
-        catch { Installing = false; throw; }
+        catch { Installing = false; Phase = null; throw; }
     }
 
-    static string UpdateScript(string src, string dst, int pid, string log) => string.Join("\r\n",
+    /// <summary>
+    /// Update-Skript in einem sichtbaren Fenster: zeigt jeden Schritt (warten, beenden, kopierte Dateien, fertig) und
+    /// schreibt alles zusätzlich ins Protokoll. Beendet auch die Oberfläche (BullDeck.exe), weil sie ihre Dateien sperrt.
+    /// </summary>
+    static string UpdateScript(string src, string dst, int pid, string log, string version, string zip) => string.Join("\r\n",
         "@echo off",
         "chcp 65001 >nul",
+        $"title BullDeck-Update auf Version {version}",
         "rem Von BullDeck erzeugt: wartet auf das Ende von BullDeckHost, ersetzt die Programmdateien, startet neu.",
         $"set \"SRC={src}\"",
         $"set \"DST={dst}\"",
         $"set \"LOG={log}\"",
-        "echo %date% %time% Update startet >> \"%LOG%\"",
+        "call :say ===============================================",
+        $"call :say  BullDeck-Update auf Version {version}",
+        "call :say ===============================================",
+        $"call :say Paket von GitHub geladen: {Path.GetFileName(zip)} ({new FileInfo(zip).Length / 1024:N0} KB)",
+        "call :say Entpackt nach: %SRC%",
+        "call :say Ziel: %DST%",
+        "echo.",
+        "call :say Warte, bis BullDeck beendet ist ...",
         "set /a N=0",
         ":warten",
         $"tasklist /fi \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul",
         "if not errorlevel 1 (",
         "  set /a N+=1",
-        "  if %N% GEQ 60 goto kopieren",
+        "  if %N% GEQ 30 (",
+        "    call :say BullDeck reagiert nicht - wird beendet.",
+        $"    taskkill /f /pid {pid} >nul 2>&1",
+        "    timeout /t 2 /nobreak >nul",
+        "    goto oberflaeche",
+        "  )",
         "  timeout /t 1 /nobreak >nul",
         "  goto warten",
         ")",
-        ":kopieren",
-        "robocopy \"%SRC%\" \"%DST%\" /E /R:10 /W:1 /NP /NDL /NJH >> \"%LOG%\"",
-        "if errorlevel 8 echo %date% %time% FEHLER beim Kopieren >> \"%LOG%\"",
-        "echo %date% %time% Update fertig >> \"%LOG%\"",
+        ":oberflaeche",
+        "call :say BullDeck ist beendet. Schließe die Oberfläche ...",
+        "taskkill /f /im BullDeck.exe >nul 2>&1",
+        "timeout /t 1 /nobreak >nul",
+        "echo.",
+        "call :say Kopiere die neuen Programmdateien:",
+        "robocopy \"%SRC%\" \"%DST%\" /E /R:10 /W:1 /NP /NDL /NJH /NJS /TEE /LOG+:\"%LOG%\"",
+        "if errorlevel 8 (",
+        "  echo.",
+        "  call :say FEHLER beim Kopieren - Details siehe %LOG%",
+        "  call :say BullDeck wird mit der bisherigen Version gestartet.",
+        "  start \"\" \"%DST%\\BullDeck.exe\" --background",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        "echo.",
+        $"call :say Fertig - BullDeck {version} ist installiert und wird gestartet.",
         "start \"\" \"%DST%\\BullDeck.exe\" --background",
+        "timeout /t 5",
+        "exit /b 0",
+        "",
+        ":say",
+        "echo %*",
+        ">> \"%LOG%\" echo %date% %time:~0,8% %*",
+        "exit /b 0",
         "");
 
     static void ExtractSafe(string zip, string target)
@@ -252,9 +304,10 @@ public sealed class Updater
     {
         var cmd = $"\"{Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe"}\" /c \"\"{script}\"\"";
         var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
-        const uint CREATE_NO_WINDOW = 0x08000000, CREATE_BREAKAWAY_FROM_JOB = 0x01000000, DETACHED = 0x00000008;
+        // Eigenes, sichtbares Konsolenfenster: zeigt den Fortschritt (und „timeout“ braucht eine Konsole)
+        const uint CREATE_NEW_CONSOLE = 0x00000010, CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
         if (!CreateProcessW(null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false,
-                CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | DETACHED, IntPtr.Zero, Path.GetDirectoryName(script), ref si, out var pi))
+                CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB, IntPtr.Zero, Path.GetDirectoryName(script), ref si, out var pi))
             throw new InvalidOperationException($"Update-Skript ließ sich nicht starten (Fehler {Marshal.GetLastWin32Error()})");
         CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
     }
