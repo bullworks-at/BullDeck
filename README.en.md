@@ -98,6 +98,7 @@ Each plugin has its own repository with features, settings and limits. The setup
 - [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude usage (session and week) in percent with the time until the next reset, via the Claude Code login.
 - [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – hold a key and speak: Windows dictation types wherever the cursor is.
 - [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – keys with icons from your installed Autodesk Fusion, kept across Fusion updates.
+- [Browser-Favoriten](https://github.com/bullworks-at/BullDeck-browser-favoriten) – one key opens an on-screen favorites menu like in Edge (favorites of Edge, Chrome or Firefox); a favorite opens in the default browser.
 
 ## License and notices
 
