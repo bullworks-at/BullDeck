@@ -141,6 +141,7 @@ Jedes Plugin hat ein eigenes Repository; dort stehen Funktionen, Einstellungen u
 - [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude-Nutzung (Sitzung und Woche) in Prozent mit der Zeit bis zur Rücksetzung.
 - [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – Taste gedrückt halten und sprechen: das Windows-Diktieren schreibt dort, wo der Cursor steht.
 - [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – Tasten mit Icons aus der installierten Autodesk Fusion, bleiben über Fusion-Updates erhalten.
+- [Browser-Favoriten](https://github.com/bullworks-at/BullDeck-browser-favoriten) – eine Taste öffnet am Bildschirm ein Favoriten-Menü wie in Edge (Favoriten von Edge, Chrome oder Firefox); ein Favorit öffnet sich im Standardbrowser.
 
 ## config.json
 

@@ -82,6 +82,13 @@ if exist ..\BullDeck-copilot-control\CopilotControl.csproj (
   if errorlevel 1 goto fehler
 )
 
+rem Browser-Favoriten ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-browser-favoriten).
+if exist ..\BullDeck-browser-favoriten\BrowserFavoriten.csproj (
+  echo Baue Plugin Browser-Favoriten ...
+  dotnet publish ..\BullDeck-browser-favoriten\BrowserFavoriten.csproj -c Release -o bin\plugins\com.github.bullworks-at.browserfavoriten.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
 if not exist bin\gui\index.html (
   echo FEHLER: bin\gui\index.html fehlt nach dem Bauen.
   goto fehler
