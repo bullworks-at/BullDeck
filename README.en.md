@@ -45,7 +45,7 @@ Not supported: dials and touch strips (the D6 has none), multi-actions, profile 
 
 ## Requirements
 
-- Windows 10 or 11
+- **Windows only:** Windows 10 or 11 (BullDeck and all its plugins)
 - .NET 10 runtime or newer – the setup downloads it automatically if missing (no admin rights); for building or the portable install: `winget install Microsoft.DotNet.Runtime.10`
 - Microsoft Edge (for the editor window and for HTML plugins); Node.js only for Node.js plugins
 

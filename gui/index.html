@@ -182,7 +182,7 @@
   /* Plugins verwalten */
   footer .manage { margin-left: auto; flex: none; }
   dialog.plugins {
-    width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
+    width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
     border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
   }
   dialog.plugins::backdrop { background: rgba(30,32,37,.35); }
@@ -227,6 +227,10 @@
   .prow img { width: 36px; height: 36px; border-radius: 7px; background: var(--body); object-fit: contain; flex: none; }
   .prow .ph { width: 36px; height: 36px; border-radius: 7px; background: var(--body); flex: none; }
   .pinfo { min-width: 0; flex: 1; }
+  .prow > .btn { flex: none; white-space: nowrap; }
+  /* Platz für „Update x.y.z“ immer freihalten, damit die Knöpfe in allen Zeilen untereinander stehen */
+  .prow .pupd { flex: none; width: 132px; display: flex; justify-content: flex-end; }
+  .prow .pupd .btn { white-space: nowrap; }
   .pinfo strong { display: block; }
   .pinfo .meta { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pinfo .err { color: var(--danger); font-size: 12.5px; }
@@ -635,7 +639,7 @@ function renderPluginList() {
     const li = h("li", {}, h("div", { class: "prow" },
       h("img", { src: p.icon, alt: "", onerror: function () { this.replaceWith(h("span", { class: "ph" })); } }),
       h("div", { class: "pinfo" }, h("strong", {}, pluginName(p)), h("div", { class: "meta", title: p.folder }, meta), status),
-      p.update ? h("button", { class: "btn primary", title: `Version ${p.update} von GitHub laden und installieren`, onclick: () => updatePlugin(p) }, `Update ${p.update}`) : null,
+      h("span", { class: "pupd" }, p.update ? h("button", { class: "btn primary", title: `Version ${p.update} von GitHub laden und installieren`, onclick: () => updatePlugin(p) }, `Update ${p.update}`) : null),
       h("button", { class: "btn", onclick: () => enablePlugin(p, !!p.disabled) }, p.disabled ? "Aktivieren" : "Deaktivieren"),
       h("button", { class: "btn danger", "aria-expanded": confirmUuid === p.uuid ? "true" : "false",
         onclick: () => { confirmUuid = confirmUuid === p.uuid ? null : p.uuid; renderPluginList(); } }, "Löschen …")));
@@ -908,7 +912,14 @@ function openDeckFields(pane, pos, spec) {
     return el;
   };
   if (uuid === OD.run) {
-    pane.append(field("Beim Drücken", input("down", "z. B. notepad oder start ms-settings:"), "Läuft wie in OpenDeck mit cmd /C im Benutzerordner."));
+    const down = input("down", "z. B. notepad oder start ms-settings:");
+    down.style.flex = "1"; down.style.minWidth = "200px";
+    // Laufendes Programm auswählen: Liste wie bei „Icon aus Programm“, Klick übernimmt den Startbefehl
+    const pick = h("button", { class: "btn", type: "button", style: "white-space:nowrap", onclick: () => openProgDlg(pos, spec, prog => {
+      down.value = `start "" "${prog.path}"`;
+      st.down = down.value; save(pos, spec);
+    }) }, "Aktuelles Programm auswählen");
+    pane.append(field("Beim Drücken", h("div", { class: "row" }, down, pick), "Läuft wie in OpenDeck mit cmd /C im Benutzerordner."));
     pane.append(field("Beim Loslassen", input("up", "optional")));
     pane.append(field("Ausgabe in Datei schreiben", input("file", "optional, z. B. C:\\Temp\\ausgabe.txt")));
     const show = h("input", { type: "checkbox" });
@@ -1290,21 +1301,37 @@ $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSav
 $("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
 
 // Icon aus Programm: Symbol eines laufenden Programms (oder einer .exe) als Icon der Taste übernehmen
-let progTarget = null;
-async function openProgDlg(pos, spec) {
-  progTarget = { pos, spec };
+let progTarget = null, progPick = null;
+// pick = Funktion: Programm für „Beim Drücken“ auswählen statt sein Icon übernehmen
+async function openProgDlg(pos, spec, pick = null) {
+  progTarget = { pos, spec }; progPick = pick;
+  $("#progDlgTitle").textContent = pick ? "Programm auswählen" : "Icon aus Programm";
+  $("#progBrowse").hidden = !!pick;
   $("#progMsg").textContent = "";
   const list = $("#progList");
   list.replaceChildren(h("div", { class: "sub" }, "Programme werden gesucht …"));
   $("#progDlg").showModal();
+  progKey = "";
+  await loadPrograms();
+  // Solange das Fenster offen ist, alle 3 Sekunden neu einlesen (neu gestartete bzw. beendete Programme)
+  clearInterval(progTimer);
+  progTimer = setInterval(() => { if ($("#progDlg").open) loadPrograms(); else clearInterval(progTimer); }, 3000);
+}
+let progTimer = 0, progKey = "";
+async function loadPrograms() {
+  const list = $("#progList");
   try {
     const r = await api("/api/programs", {});
+    const key = r.programs.map(p => p.path).join("|");
+    if (key === progKey) return;          // nichts geändert: Liste stehen lassen (kein Flackern, Fokus bleibt)
+    progKey = key;
     list.replaceChildren(...(r.programs.length ? r.programs.map(p => h("button", {
       class: "btn", style: "display:flex; gap:10px; align-items:center; justify-content:flex-start; text-align:left",
-      title: p.path, onclick: () => takeProgIcon({ path: p.path }) },
+      title: p.path, onclick: () => { if (progPick) { progPick(p); $("#progDlg").close(); } else takeProgIcon({ path: p.path }); } },
       p.icon ? h("img", { src: p.icon, alt: "", style: "width:24px; height:24px" }) : h("span", { style: "width:24px" }), p.name))
       : [h("div", { class: "sub" }, "Keine Programme mit Fenster gefunden.")]));
-  } catch (e) { list.replaceChildren(); $("#progMsg").textContent = e.message; }
+    $("#progMsg").textContent = "";
+  } catch (e) { if (!progKey) list.replaceChildren(); $("#progMsg").textContent = e.message; }
 }
 async function takeProgIcon(body) {
   try {
@@ -1317,6 +1344,7 @@ async function takeProgIcon(body) {
 }
 $("#progBrowse").addEventListener("click", () => takeProgIcon({ browse: true }));
 $("#progDlgClose").addEventListener("click", () => $("#progDlg").close());
+$("#progDlg").addEventListener("close", () => clearInterval(progTimer));
 
 // Untermenü: neues anlegen oder ein vorhandenes auswählen
 const keepLook = sp => Object.fromEntries(["icon", "bg", "fg", "font_size"].filter(k => sp?.[k] != null).map(k => [k, sp[k]]));

@@ -19,7 +19,7 @@ Eigene Windows-Software für das Makro-Deck **fifine AmpliGame D6** (15 Tasten, 
 
 **Getestet mit:** fifine-Deck (AmpliGame D6), Android 9 und Android 17 sowie Windows 11.
 
-**Voraussetzungen:** Windows 10 oder 11, .NET 10 (bringt das Setup bei Bedarf selbst mit), Microsoft Edge (für das Fenster der Oberfläche und HTML-Plugins); Node.js nur für Node.js-Plugins.
+**Voraussetzungen:** **nur Windows** 10 oder 11 (BullDeck und alle seine Plugins), .NET 10 (bringt das Setup bei Bedarf selbst mit), Microsoft Edge (für das Fenster der Oberfläche und HTML-Plugins); Node.js nur für Node.js-Plugins.
 
 ## Installieren (ohne selbst zu bauen)
 

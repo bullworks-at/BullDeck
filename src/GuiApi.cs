@@ -803,13 +803,21 @@ public sealed partial class DeckApp
     }
 
     /// <summary>„Icon aus Programm …“: laufende Programme mit Fenster, je mit kleinem Symbol (Data-URL).</summary>
+    static readonly Dictionary<string, string?> ProgIconCache = new(StringComparer.OrdinalIgnoreCase);
+
     static HttpResponse ListPrograms()
     {
         var arr = new JsonArray();
         foreach (var (name, path) in ProgramIcons.Running())
         {
-            string? url = null;
-            try { if (ProgramIcons.Png(path, 32) is { } png) url = "data:image/png;base64," + Convert.ToBase64String(png); } catch { }
+            // Symbole merken – die Liste wird bei offenem Fenster alle 3 s neu abgefragt
+            string? url;
+            lock (ProgIconCache)
+                if (!ProgIconCache.TryGetValue(path, out url))
+                {
+                    try { url = ProgramIcons.Png(path, 32) is { } png ? "data:image/png;base64," + Convert.ToBase64String(png) : null; } catch { url = null; }
+                    ProgIconCache[path] = url;
+                }
             arr.Add(new JsonObject { ["name"] = name, ["path"] = path, ["icon"] = url });
         }
         return HttpResponse.Json(new JsonObject { ["programs"] = arr }.ToJsonString());
