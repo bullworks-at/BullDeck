@@ -209,6 +209,7 @@ public sealed partial class DeckApp
         if (p == "/api/android/icon") return AndroidIcon(body);
         if (p == "/api/icon/browse") return BrowseIcon();
         if (p == "/api/programs") return ListPrograms();
+        if (p == "/api/colors") return UsedColors();
         if (p == "/api/icon/program") return IconFromProgram(body);
         return HttpResponse.NotFound;
     }
@@ -803,6 +804,34 @@ public sealed partial class DeckApp
     }
 
     /// <summary>„Icon aus Programm …“: laufende Programme mit Fenster, je mit kleinem Symbol (Data-URL).</summary>
+    /// <summary>
+    /// Farbauswahl: alle Farben (#RRGGBB), die in der config.json vorkommen – Tasten (bg, fg), Decks (Rahmen-,
+    /// Button-, Fensterfarbe) und Plugin-Einstellungen –, nach Häufigkeit; je Farbe, wo sie verwendet wird.
+    /// </summary>
+    HttpResponse UsedColors()
+    {
+        var found = new Dictionary<string, (int count, HashSet<string> where)>(StringComparer.OrdinalIgnoreCase);
+        void Walk(JsonNode? n, string key)
+        {
+            switch (n)
+            {
+                case JsonObject o: foreach (var (k, v) in o) Walk(v, k); break;
+                case JsonArray a: foreach (var v in a) Walk(v, key); break;
+                case JsonValue v when v.TryGetValue<string>(out var str) && System.Text.RegularExpressions.Regex.IsMatch(str, "^#[0-9a-fA-F]{6}$"):
+                    var c = str.ToUpperInvariant();
+                    if (!found.TryGetValue(c, out var e)) found[c] = e = (0, []);
+                    e.where.Add(key);
+                    found[c] = (e.count + 1, e.where);
+                    break;
+            }
+        }
+        try { lock (_sync) Walk(JsonNode.Parse(File.ReadAllText(_configPath)), ""); }
+        catch (Exception ex) { Log.Debug("Farben lesen: " + ex.Message); }
+        var arr = new JsonArray(found.OrderByDescending(x => x.Value.count).ThenBy(x => x.Key)
+            .Select(x => (JsonNode)new JsonObject { ["color"] = x.Key, ["count"] = x.Value.count, ["where"] = string.Join(", ", x.Value.where.Order()) }).ToArray());
+        return HttpResponse.Json(new JsonObject { ["colors"] = arr }.ToJsonString());
+    }
+
     static readonly Dictionary<string, string?> ProgIconCache = new(StringComparer.OrdinalIgnoreCase);
 
     static HttpResponse ListPrograms()
