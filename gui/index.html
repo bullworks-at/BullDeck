@@ -182,7 +182,7 @@
   /* Plugins verwalten */
   footer .manage { margin-left: auto; flex: none; }
   dialog.plugins {
-    width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
+    width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
     border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
   }
   dialog.plugins::backdrop { background: rgba(30,32,37,.35); }
@@ -248,7 +248,7 @@
   .prow .pupd { flex: none; width: 132px; display: flex; justify-content: flex-end; }
   .prow .pupd .btn { white-space: nowrap; }
   .pinfo strong { display: block; }
-  .pinfo .meta { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pinfo .meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }   /* umbrechen statt abschneiden */
   .pinfo .err { color: var(--danger); font-size: 12.5px; }
   .confirm { margin: 10px 0 0 48px; padding: 10px 12px; border-radius: 8px; background: #FBEDEC; }
   .confirm p { margin: 0 0 8px; }
@@ -320,6 +320,10 @@
     </dl>
     <p style="margin:0 0 14px">Repository: <a class="plink repo-link" id="repoLink" href="#"></a></p>
     <div class="msg" id="updateMsg" role="status"></div>
+    <div id="updProgress" hidden style="margin:0 0 14px">
+      <div style="height:8px; border-radius:4px; background:var(--line); overflow:hidden"><div id="updBar" style="height:100%; width:0; background:var(--led); transition:width .2s"></div></div>
+      <div class="help" id="updText" style="margin-top:6px"></div>
+    </div>
     <button class="btn primary" id="updateInstall">Aktualisieren</button>
   </div>
 </dialog>
@@ -606,10 +610,26 @@ function setUpdateMsg(text, kind = "") { const m = $("#updateMsg"); m.textConten
 $("#updateInstall").addEventListener("click", async () => {
   $("#updateInstall").disabled = true;
   setUpdateMsg("Lade die neue Version herunter …");
+  // Fortschritt: während des Herunterladens den Stand abfragen
+  const mb = n => (n / 1048576).toLocaleString("de-AT", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " MB";
+  $("#updProgress").hidden = false;
+  const poll = setInterval(async () => {
+    try {
+      const u = await (await fetch("/api/update")).json();
+      if (u.phase === "download") {
+        const pct = u.total ? Math.round(u.done * 100 / u.total) : 0;
+        $("#updBar").style.width = pct + "%";
+        $("#updText").textContent = `${u.file || "Paket"}: ${mb(u.done)}${u.total ? ` von ${mb(u.total)} (${pct} %)` : ""}`;
+      } else if (u.phase === "extract") { $("#updBar").style.width = "100%"; $("#updText").textContent = "Entpacke …"; }
+      else if (u.phase === "restart") { $("#updBar").style.width = "100%"; $("#updText").textContent = "Fertig geladen – das Update-Fenster übernimmt."; }
+    } catch { }
+  }, 300);
   try {
     const r = await api("/api/update/install", {});
-    setUpdateMsg(`Version ${r.installing} wird installiert. BullDeck startet gleich neu, dieses Fenster lädt dann von selbst neu.`, "ok");
-  } catch (e) { setUpdateMsg(e.message, "bad"); $("#updateInstall").disabled = false; }
+    setUpdateMsg(`Version ${r.installing} wird installiert. Ein Fenster zeigt das Kopieren der Dateien; BullDeck startet danach neu, dieses Fenster lädt dann von selbst neu.`, "ok");
+    $("#updBar").style.width = "100%"; $("#updText").textContent = "Heruntergeladen und entpackt.";
+  } catch (e) { setUpdateMsg(e.message, "bad"); $("#updateInstall").disabled = false; $("#updProgress").hidden = true; }
+  finally { clearInterval(poll); }
 });
 
 const TYPE_NAMES = { fifine: "Hardware-Deck", virtual: "virtuell", tablet: "Tablet" };
