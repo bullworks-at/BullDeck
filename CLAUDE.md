@@ -17,7 +17,9 @@ Allgemeine Regeln: siehe `..\..\CLAUDE.md` (E:\bullworks-at).
   - `Render.cs` – Tastenbilder mit GDI+ (P/Invoke), Startbild (rot, „BULL“/„DECK“, Logo).
   - `Plugins.cs` – Stream-Deck-Protokoll (WebSocket), Plugins als `.exe`, Node.js oder HTML (unsichtbares Edge); `PluginPackage.cs` – Import.
   - `StarterPack.cs` – „OpenDeck Starter Pack“-Aktionen eingebaut (Programm starten, Webseite, Eingabe simulieren).
-  - `Updater.cs` – Update aus dem neuesten GitHub-Release (`BullDeck-win-x64.zip`).
+  - `Updater.cs` – Update aus dem neuesten GitHub-Release (`BullDeck-win-x64.zip`); Download-Fortschritt (`Phase`/`Done`/`Total` in `/api/update`, die GUI fragt alle 0,3 s ab), dann `update.cmd` in eigener Konsole (CREATE_NEW_CONSOLE): wartet auf BullDeckHost (max. 30 s, sonst taskkill), beendet BullDeck.exe, robocopy mit /TEE (jede Datei sichtbar), bei Fehler alte Version starten + pause; alles auch in `logs\update.log`.
+  - Tasten: `fg` = Schriftfarbe (GUI „Schriftfarbe“, Standard weiß), geht als `titleColor` in titleParametersDidChange an Plugins (neu gesendet, wenn sich Text oder Farbe ändert). `icon: "none"` (`DeckApp.NoIcon`) blendet bei Plugin-Tasten das Plugin-Bild aus (nur Hintergrund + Anzeigetext).
+  - `CopyPluginIcons`: Ordner `icons` eines Plugins → `icons\<Repo-Name aus Manifest-URL>` (sonst Plugin-Name), beim Start und nach Installieren/Update; nur neuere Dateien.
   - `AppPaths.cs` – Programmordner (`AppDir`) und Datenordner (`DataRoot`): portabel (Daten neben der EXE), wenn dort `config.json` oder `portable.txt` liegt, sonst `%LocalAppData%\BullDeck`. Importierte Plugins → `AppPaths.PluginsDir`; Plugins werden in Datenordner-`plugins`, neben der EXE und in deren `plugins` gesucht (Datenordner zuerst). `PrivateDotnet`: eigene .NET-Laufzeit in `<AppDir>\dotnet` (vom Setup), Plugins bekommen sie über `DOTNET_ROOT`.
 - **`gui-app/` → BullDeck.exe**: Fenster der Oberfläche; startet BullDeckHost bei Bedarf.
 - **`gui/index.html`**: die Oberfläche (HTML/JS, eine Datei). SVG-Bilder rastert `gui/raster.html`.
