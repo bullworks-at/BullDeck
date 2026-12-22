@@ -89,6 +89,13 @@ if exist ..\BullDeck-browser-favoriten\BrowserFavoriten.csproj (
   if errorlevel 1 goto fehler
 )
 
+rem Snowman Shooter ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-snowman-shooter).
+if exist ..\BullDeck-snowman-shooter\SnowmanShooter.csproj (
+  echo Baue Plugin Snowman Shooter ...
+  dotnet publish ..\BullDeck-snowman-shooter\SnowmanShooter.csproj -c Release -o bin\plugins\com.github.bullworks-at.snowmanshooter.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
 if not exist bin\gui\index.html (
   echo FEHLER: bin\gui\index.html fehlt nach dem Bauen.
   goto fehler
