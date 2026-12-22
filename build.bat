@@ -96,6 +96,20 @@ if exist ..\BullDeck-snowman-shooter\SnowmanShooter.csproj (
   if errorlevel 1 goto fehler
 )
 
+rem Zwischenablage ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-Zwischenablage).
+if exist ..\BullDeck-Zwischenablage\Zwischenablage.csproj (
+  echo Baue Plugin Zwischenablage ...
+  dotnet publish ..\BullDeck-Zwischenablage\Zwischenablage.csproj -c Release -o bin\plugins\com.github.bullworks-at.zwischenablage.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Home Assistant Control ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-home-assistant).
+if exist ..\BullDeck-home-assistant\HomeAssistantControl.csproj (
+  echo Baue Plugin Home Assistant Control ...
+  dotnet publish ..\BullDeck-home-assistant\HomeAssistantControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.homeassistantcontrol.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
 if not exist bin\gui\index.html (
   echo FEHLER: bin\gui\index.html fehlt nach dem Bauen.
   goto fehler

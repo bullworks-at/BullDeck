@@ -18,6 +18,8 @@ public sealed class KeyInstance
     public bool Appeared;
     /// <summary>Anzeigetext der Taste, wie er dem Plugin zuletzt gemeldet wurde (titleParametersDidChange).</summary>
     public string? SentTitle;
+    /// <summary>Schriftfarbe, wie sie dem Plugin zuletzt gemeldet wurde (titleColor).</summary>
+    public string? SentColor;
 }
 
 /// <summary>Laufzeit-Zustand eines Decks: aktuelle Seite, Verlauf (Zurück), zuletzt gezeichnete Tasten.</summary>
@@ -294,15 +296,19 @@ public sealed partial class DeckApp
     void SendTitle(KeyInstance inst)
     {
         if (!inst.Appeared) return;
-        var title = (string?)SpecOf(inst)?["label"] ?? "";
-        if (title == (inst.SentTitle ?? "") && (inst.SentTitle != null || title.Length == 0)) return;
+        var spec = SpecOf(inst);
+        var title = (string?)spec?["label"] ?? "";
+        // Schriftfarbe aus der Haupt Konfiguration (Standard weiß) – Plugins, die ihren Text selbst zeichnen, verwenden sie
+        var color = (string?)spec?["fg"] is { } fg && System.Text.RegularExpressions.Regex.IsMatch(fg, "^#[0-9a-fA-F]{6}$") ? fg.ToLowerInvariant() : "#ffffff";
+        if (title == (inst.SentTitle ?? "") && color == (inst.SentColor ?? "#ffffff") && (inst.SentTitle != null || title.Length == 0)) return;
         inst.SentTitle = title;
+        inst.SentColor = color;
         var payload = InstancePayload(inst);
         payload["title"] = title;
         payload["titleParameters"] = new JsonObject
         {
             ["fontFamily"] = "", ["fontSize"] = 12, ["fontStyle"] = "", ["fontUnderline"] = false,
-            ["showTitle"] = true, ["titleAlignment"] = "bottom", ["titleColor"] = "#ffffff",
+            ["showTitle"] = true, ["titleAlignment"] = "bottom", ["titleColor"] = color,
         };
         Plugins.Send(inst.Action.Plugin, Event("titleParametersDidChange", inst, payload));
     }
@@ -514,6 +520,14 @@ public sealed partial class DeckApp
         var r = new JsonObject { ["bg"] = (string?)raw["bg"] ?? "#000000", ["title_overlay"] = true };
         foreach (var k in new[] { "fg", "font_size", "title_align" }) if (raw[k] != null) r[k] = raw[k]!.DeepClone();
         var inst = InstanceAt(v, pos);
+        if ((string?)raw["icon"] == NoIcon)
+        {
+            // Icon in der Haupt Konfiguration entfernt: kein Plugin-Bild, nur Hintergrund und Anzeigetext (in der Schriftfarbe)
+            r.Remove("title_overlay");
+            if ((string?)raw["label"] is { Length: > 0 } nl) r["label"] = nl;
+            if (inst?.Flash != null && Environment.TickCount64 < inst.FlashUntil) r["bg"] = inst.Flash == "ok" ? "#2e7d32" : "#c62828";
+            return r;
+        }
         if (inst == null)
         {
             // Plugin fehlt oder ist nicht installiert
@@ -556,9 +570,43 @@ public sealed partial class DeckApp
     /// Eigenes Tasten-Icon in eine Datei umsetzen, die das Zeichnen lesen kann: .ico → größte Größe als PNG,
     /// .svg → vom Browser gerastert (bis dahin null). Andere Formate unverändert.
     /// </summary>
+    /// <summary>
+    /// Icons, die ein Plugin im Unterordner „icons“ mitliefert, nach icons\&lt;Plugin-Name&gt; kopieren, damit man sie
+    /// bei „Icon wählen“ findet. Vorhandene Dateien werden nur ersetzt, wenn die des Plugins neuer ist.
+    /// </summary>
+    public void CopyPluginIcons(Plugin p)
+    {
+        var src = Path.Combine(p.Dir, "icons");
+        if (!Directory.Exists(src)) return;
+        // Ordnername = Name des GitHub-Repositorys (z. B. „BullDeck-Zwischenablage“), sonst der Plugin-Name
+        var repo = p.Url is { } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Host.EndsWith("github.com", StringComparison.OrdinalIgnoreCase)
+            ? uri.AbsolutePath.Trim('/').Split('/').ElementAtOrDefault(1) : null;
+        var name = string.Concat((repo ?? p.Name).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim().TrimEnd('.');
+        if (name.Length == 0) name = p.Uuid;
+        var dst = Path.Combine(_baseDir, "icons", name);
+        int n = 0;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+            {
+                if (!IconFiles.Extensions.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
+                var target = Path.Combine(dst, Path.GetRelativePath(src, f));
+                if (File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(f)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(f, target, true);
+                n++;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn($"Icons von {p.Name} nicht kopiert: {e.Message}"); }
+        if (n > 0) Log.Info($"{n} Icon(s) von {p.Name} nach icons\\{name} kopiert");
+    }
+
+    /// <summary>Wert für „icon“: das Bild des Plugins ausblenden (Haupt Konfiguration → Icon „Entfernen“).</summary>
+    public const string NoIcon = "none";
+
     string? UsableIcon(string? icon)
     {
-        if (string.IsNullOrEmpty(icon)) return icon;
+        if (string.IsNullOrEmpty(icon) || icon == NoIcon) return icon == NoIcon ? null : icon;
         var path = Path.IsPathRooted(icon) ? icon : Path.Combine(_baseDir, icon);
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext == ".ico") return IconFiles.IcoAsPng(path, _cacheDir);
@@ -1020,6 +1068,7 @@ public sealed partial class DeckApp
         Plugins.Discover(AppPaths.PluginsDir, _appDir, AppPaths.AppPluginsDir);
         var disabled = Cfg.DisabledPlugins;
         foreach (var p in Plugins.Plugins) p.Disabled = disabled.Contains(p.Uuid);
+        foreach (var p in Plugins.Plugins) CopyPluginIcons(p);
         Plugins.StartAll();
         StartWindows();
         StartTablets();

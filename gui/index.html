@@ -786,6 +786,15 @@ function editingPanel() {
   return panelPos === selected && a && $("#side").contains(a) && a.matches("input, textarea, select");
 }
 function render() { renderHeader(); renderDeck(); if (!editingPanel()) renderPanel(); renderPlugins(); }
+// Taste hat eine neue Aktion bzw. neuen Inhalt: Konfiguration immer neu aufbauen (auch wenn gerade ein Feld den Fokus hat)
+// und ein noch ausstehendes Speichern der alten Einstellungen verwerfen, sonst überschreibt es die neue Aktion.
+function renderNewKey() {
+  clearTimeout(saveTimer);
+  const a = document.activeElement;
+  if (a && $("#side").contains(a)) a.blur();
+  piContext = null;
+  render();
+}
 
 // ------------------------------------------------------------ Bearbeiten
 let saveTimer = null;
@@ -855,19 +864,32 @@ function renderPanel() {
     pane.append(field("Textposition", align));
   }
 
-  const iconBox = h("div", { class: "iconbox" + (spec.icon ? "" : " none") });
-  if (spec.icon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1&${dq()}`, alt: "" }));
-  else iconBox.append(k.kind === "plugin" ? "vom Plugin" : "kein Icon");
-  const pick = h("button", { class: "btn", onclick: () => chooseIcon(pos, spec) }, spec.icon ? "Anderes Icon …" : "Icon wählen …");
-  const rm = spec.icon ? h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Entfernen") : null;
+  // Icon „none“ = Bild des Plugins ausgeblendet (nur Hintergrund und Anzeigetext)
+  const noIcon = spec.icon === "none";
+  const ownIcon = spec.icon && !noIcon;
+  const iconBox = h("div", { class: "iconbox" + (ownIcon ? "" : " none") });
+  if (ownIcon) iconBox.append(h("img", { src: `/img/key/${pos}?v=${k.version}&i=1&${dq()}`, alt: "" }));
+  else iconBox.append(k.kind === "plugin" && !noIcon ? "vom Plugin" : "kein Icon");
+  const pick = h("button", { class: "btn", onclick: () => chooseIcon(pos, spec) }, ownIcon ? "Anderes Icon …" : "Icon wählen …");
+  // Entfernen: eigenes Icon weg (Plugin-Bild kommt zurück); bei Plugins ohne eigenes Icon das Plugin-Bild ausblenden
+  let rm = null;
+  if (ownIcon) rm = h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Entfernen");
+  else if (k.kind === "plugin" && !noIcon) rm = h("button", { class: "btn", onclick: () => { spec.icon = "none"; save(pos, spec).then(renderPanel); } }, "Entfernen");
+  else if (noIcon) rm = h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Icon vom Plugin");
   const fromProg = h("button", { class: "btn", onclick: () => openProgDlg(pos, spec) }, "Icon aus Programm …");
   pane.append(h("div", { class: "field" }, h("label", {}, "Icon"), h("div", { class: "row", style: "flex-wrap:wrap" }, iconBox, pick, fromProg, rm),
-    h("div", { class: "help" }, spec.icon || "--- kein Icon selektiert ---")));
+    h("div", { class: "help" }, ownIcon ? spec.icon : noIcon ? "--- Icon entfernt ---" : "--- kein Icon selektiert ---")));
 
   const bg = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(spec.bg || "") ? spec.bg : "#000000" });
   bg.addEventListener("input", () => { spec.bg = bg.value; saveSoon(pos, spec, 250); });
   const bgReset = h("button", { class: "btn", onclick: () => { delete spec.bg; save(pos, spec).then(renderPanel); } }, "Standard");
   pane.append(h("div", { class: "field" }, h("label", {}, "Hintergrund"), h("div", { class: "row" }, bg, bgReset)));
+
+  // Schriftfarbe des Anzeigetexts (Standard weiß); Plugins, die ihren Text selbst zeichnen, bekommen sie als titleColor
+  const fg = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(spec.fg || "") ? spec.fg : "#ffffff" });
+  fg.addEventListener("input", () => { spec.fg = fg.value; saveSoon(pos, spec, 250); });
+  const fgReset = h("button", { class: "btn", onclick: () => { delete spec.fg; save(pos, spec).then(renderPanel); } }, "Standard (weiß)");
+  pane.append(h("div", { class: "field" }, h("label", {}, "Schriftfarbe"), h("div", { class: "row" }, fg, fgReset)));
 
   pane.append(h("div", { class: "titlebar detail" }, "Detail Konfiguration"));
   // Zuerst die Knöpfe Auslösen / Taste leeren (wie bei Programm/Befehl starten)
@@ -1094,14 +1116,14 @@ async function pasteKey(pos) {
   }
   try {
     S = await api("/api/key/paste", { pos, from: { deck: clip.deck, page: clip.page, pos: clip.pos } });
-    selected = pos; render();
+    selected = pos; renderNewKey();
   } catch (err) { alert(err.message); }
 }
 
 async function clearKey(pos) {
   const k = keyOf(pos);
   const sub = k?.spec?.action?.type === "page" ? k.spec.action.page : null;
-  if (!sub) { S = await api("/api/key", { pos, spec: null }); render(); return; }
+  if (!sub) { clearTimeout(saveTimer); S = await api("/api/key", { pos, spec: null }); renderNewKey(); return; }
   // Untermenü-Taste: prüfen, ob das Untermenü noch woanders verlinkt ist
   let others = [];
   try { others = (await api("/api/key/links", { pos })).others || []; } catch { }
@@ -1110,15 +1132,17 @@ async function clearKey(pos) {
       + (others.length > 8 ? `\n• … und ${others.length - 8} weitere` : "");
     if (!confirm(`Hinweis: Das Untermenü „${sub}“ wird noch ${others.length === 1 ? "an einer weiteren Stelle" : `an ${others.length} weiteren Stellen`} verwendet:\n\n${where}\n\n`
         + `Nur diese Taste löschen? Das Untermenü bleibt erhalten.`)) return;
+    clearTimeout(saveTimer);
     S = await api("/api/key", { pos, spec: null, keepSub: true });
-    render();
+    renderNewKey();
     return;
   }
   if (!confirm(`Taste „${k.spec.label || sub}“ löschen?`)) return;
   const withSub = confirm(`Soll auch das Untermenü „${sub}“ gelöscht werden – einschließlich aller weiteren Untermenüs darin?\n\n`
     + `OK = Untermenü löschen (lässt sich nicht rückgängig machen)\nAbbrechen = Untermenü behalten (später über „Untermenü → oder wähle aus“ wieder verlinkbar)`);
+  clearTimeout(saveTimer);
   S = await api("/api/key", { pos, spec: null, keepSub: !withSub });
-  render();
+  renderNewKey();
 }
 
 // ------------------------------------------------------------ Kontextmenü
@@ -1209,7 +1233,8 @@ function openMenu(pos, x, y) {
   const k = keyOf(pos);
   // Neue Aktion = frische Taste (alter Anzeigetext würde z. B. den Titel eines Plugins verdecken)
   const set = spec => async () => {
-    S = await api("/api/key", { pos, spec }); selected = pos; render();
+    clearTimeout(saveTimer);
+    S = await api("/api/key", { pos, spec }); selected = pos; renderNewKey();
     setTimeout(() => $("#side input:not([type=color]):not([type=file]), #side textarea")?.focus(), 50);
   };
   const standard = [

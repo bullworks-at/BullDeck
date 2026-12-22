@@ -335,7 +335,10 @@ public sealed partial class DeckApp
             look = (JsonObject?)PreviewLook(v, pos)?.DeepClone();
             // Vorschau im Feld „Icon“: nur das eigene Icon, ohne Anzeigetext (wie es ohne Text auf der Taste stünde)
             if (iconOnly)
-                look = new JsonObject { ["bg"] = (string?)look?["bg"] ?? "#000000", ["icon"] = (string?)look?["icon"] ?? (string?)KeySpec(v, pos)?["icon"] };
+            {
+                var own = (string?)KeySpec(v, pos)?["icon"];
+                look = new JsonObject { ["bg"] = (string?)look?["bg"] ?? "#000000", ["icon"] = (string?)look?["icon"] ?? (own == NoIcon ? null : own) };
+            }
             devSize = Cfg.Device.ImageSize;
         }
         const int size = 144;
@@ -355,6 +358,7 @@ public sealed partial class DeckApp
     {
         var look = Look(v, pos);
         if (look == null || KeySpec(v, pos) is not { } raw || raw["plugin"] is not JsonObject || BuiltinAction(raw) != null) return look;
+        if ((string?)raw["icon"] == NoIcon) return look;   // Icon bewusst entfernt
         if (InstanceAt(v, pos) is not { } inst || inst.Action.Plugin.Disabled) return look;
         if ((string?)look["label"] is { Length: > 0 }) return look;
         var icon = (string?)look["icon"];
@@ -999,6 +1003,7 @@ public sealed partial class DeckApp
                     return HttpResponse.Text($"Der Ordner {target} ist gesperrt.", 409);
                 Directory.Move(staged, target);
                 added = Plugins.Add(target);
+                CopyPluginIcons(added);
                 SyncInstances();
                 RenderAllKeys(force: true);
             }

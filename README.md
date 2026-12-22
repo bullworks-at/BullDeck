@@ -6,7 +6,7 @@
 >
 > Mehr ist nicht nötig. Das Setup holt sich beim Ausführen das **vollständige Programm direkt hier von GitHub** (die neueste Version, aus diesem Repository gebaut) und richtet alles ein – samt den BullDeck-Plugins, die du aus einer Liste auswählst, Autostart und Desktop-Verknüpfung. **Admin-Rechte braucht es nicht.** Fehlt .NET 10, lädt das Setup es selbst mit.
 >
-> **Windows meldet „Der Computer wurde durch Windows geschützt“?** Das ist bei neuen Programmen ohne gekauftes Signaturzertifikat normal – siehe [Hinweis zu SmartScreen](#hinweis-zu-windows-smartscreen) weiter unten. Weiter geht es mit **„Weitere Informationen“ → „Trotzdem ausführen“**.
+> ***Windows meldet „Der Computer wurde durch Windows geschützt“? Das ist bei neuen Programmen ohne gekauftes Signaturzertifikat normal – siehe [Hinweis zu SmartScreen](#hinweis-zu-windows-smartscreen) weiter unten. Weiter geht es mit „Weitere Informationen“ → „Trotzdem ausführen“.***
 
 Eigene Windows-Software für das Makro-Deck **fifine AmpliGame D6** (15 Tasten, MiraBox-„StreamDock“-Familie). Sie ersetzt die Hersteller-Software „fifine Control Deck“ und führt **Stream-Deck-/OpenDeck-Plugins** aus. Sie besteht aus zwei Programmen:
 
@@ -86,8 +86,9 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
   - **Icon aus Programm …:** übernimmt das Symbol eines laufenden Programms (z. B. Copilot, Outlook) oder einer gewählten .exe als Icon. Es wird lokal unter `icons\programme\` gespeichert (256 px) und landet nicht im Repo.
   - darunter je Plugin seine Aktionen
   - Taste leeren
-- **Klick** wählt eine Taste. Rechts lassen sich Anzeigetext, Icon und Hintergrund sowie die Felder der Aktion bearbeiten, z. B. Adresse oder Shortcut. Plugins zeigen dort ihre eigene Einstellungsseite.
-- **Icon wählen:** öffnet den Windows-Dialog „Öffnen“ direkt im Ordner `icons` des Datenordners (mit Unterordnern wie `icons\MS Office`). Bilder aus diesem Ordner werden direkt verwendet, Bilder von woanders nach `icons\user` kopiert. Möglich sind PNG, JPG, GIF, BMP, **ICO** (die größte enthaltene Größe wird verwendet) und **SVG**. Der Ordner `bin` wird nicht auf GitHub hochgeladen.
+- **Klick** wählt eine Taste. Rechts lassen sich in der **Haupt Konfiguration** Anzeigetext, Icon, Hintergrund und **Schriftfarbe** (Standard weiß) bearbeiten, in der **Detail Konfiguration** die Felder der Aktion, z. B. Adresse oder Shortcut. Plugins zeigen dort ihre eigene Einstellungsseite. Die Schriftfarbe bekommen auch Plugins, die ihren Text selbst zeichnen (als `titleColor`).
+- **Icon entfernen:** „Entfernen“ löscht ein eigenes Icon. Bei Plugin-Tasten ohne eigenes Icon blendet „Entfernen“ das Bild des Plugins aus – die Taste zeigt dann nur Hintergrund und Anzeigetext; „Icon vom Plugin“ holt es zurück.
+- **Icon wählen:** öffnet den Windows-Dialog „Öffnen“ direkt im Ordner `icons` des Datenordners (mit Unterordnern wie `icons\MS Office`). Bilder aus diesem Ordner werden direkt verwendet, Bilder von woanders nach `icons\user` kopiert. Bringt ein Plugin einen Ordner `icons` mit, kopiert BullDeck ihn beim Start und beim Installieren nach `icons\<Repository-Name>`. Möglich sind PNG, JPG, GIF, BMP, **ICO** (die größte enthaltene Größe wird verwendet) und **SVG**. Der Ordner `bin` wird nicht auf GitHub hochgeladen.
 - **Shortcut aufnehmen:** ins Feld klicken und die Kombination drücken. Was Windows selbst abfängt (z. B. Win+L), kann man eintippen: `win+l`.
 - **Untermenü:** Im Dialog entweder einen Namen für ein **neues** Untermenü eingeben (legt die Seite an und setzt oben links eine Zurück-Taste) **oder** ein **vorhandenes** Untermenü aus der Liste wählen (die Taste öffnet dann diese Seite, es wird nichts neu angelegt). Doppelklick auf die Taste öffnet es.
 - **Untermenü-Taste löschen:** Ist das Untermenü noch an anderen Stellen verlinkt, zeigt BullDeck diese Stellen an und löscht nur die Taste. Sonst fragt BullDeck zusätzlich, ob das Untermenü (samt Untermenüs darin) mitgelöscht oder behalten werden soll.
@@ -106,7 +107,7 @@ Alles wird sofort in der `config.json` im Datenordner gespeichert (siehe [Wo lie
 
 Oben rechts zeigt die Oberfläche die installierte Version und daneben einen Knopf:
 - **Keine neue Version:** Der Knopf öffnet das Repository auf GitHub.
-- **Neue Version verfügbar** (Punkt am Knopf): Ein Klick zeigt installierte und aktuelle Version, den Link zum Repository und **„Aktualisieren“**. BullDeck lädt dann `BullDeck-win-x64.zip` aus dem neuesten Release, ersetzt die Programmdateien und startet neu. `config.json`, Plugins und Plugin-Einstellungen bleiben erhalten. Protokoll: `bulldeck-data\logs\update.log` im Datenordner.
+- **Neue Version verfügbar** (Punkt am Knopf): Ein Klick zeigt installierte und aktuelle Version, den Link zum Repository und **„Aktualisieren“**. BullDeck lädt dann `BullDeck-win-x64.zip` aus dem neuesten Release (Fortschritt mit Balken und MB im Dialog), ersetzt die Programmdateien und startet neu. Das Ersetzen läuft in einem eigenen Fenster, das jeden Schritt und jede kopierte Datei zeigt; bei einem Fehler startet die bisherige Version und das Fenster bleibt offen. `config.json`, Plugins und Plugin-Einstellungen bleiben erhalten. Protokoll: `bulldeck-data\logs\update.log` im Datenordner.
 
 BullDeck sieht nur beim Start nach, und nur wenn die letzte Prüfung eine Woche oder länger her ist. Die gefundene Version wird in `bulldeck-data\bulldeck-update.json` gemerkt und gilt bis zur nächsten Prüfung. Sofort prüfen: **Rechtsklick auf den Update-Knopf → „Alles auf Updates prüfen“** – sieht für BullDeck und alle Plugins nach und aktualisiert Knopf, Plugin-Liste und Fußzeile. Das funktioniert nur, wenn das Repository öffentlich ist und einen Release hat. Die Versionsnummer steht in `Directory.Build.props`; bei einem GitHub-Release wird sie aus dem Tag übernommen (`v0.2.0` → 0.2.0).
 
@@ -135,13 +136,16 @@ SVG-Bilder rastert der Browser der Oberfläche; ist sie geschlossen, übernimmt 
 
 Jedes Plugin hat ein eigenes Repository; dort stehen Funktionen, Einstellungen und Grenzen. Das Setup bietet alle zur Auswahl an, die ein veröffentlichtes Release haben.
 
-- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – Mikrofon, Kamera, Hand heben, Reaktionen, Chat-Emojis, Bildschirm freigeben und mehr für das neue Microsoft Teams. Nach einem Teams-Update im Meeting im Plugin-Ordner `TeamsControl.exe probe --menu` ausführen; das Ergebnis steht in `teams-probe.log` im Plugin-Ordner.
-- [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – Gesamtlautstärke, Lautstärke pro App, Mikrofon und Ausgabegerät, mit aktuellem Zustand auf den Tasten.
-- [Copilot Control](https://github.com/bullworks-at/BullDeck-copilot-control) – eine Taste für Copilot: blendet den Copilot-Bereich im aktiven Office-Programm bzw. in Edge ein und aus, sonst die Copilot-App.
+- [Browser-Favoriten](https://github.com/bullworks-at/BullDeck-browser-favoriten) – eine Taste öffnet am Bildschirm ein Favoriten-Menü wie in Edge (Favoriten von Edge, Chrome oder Firefox); ein Favorit öffnet sich im Standardbrowser.
 - [Claude Desktop Usage](https://github.com/bullworks-at/BullDeck-claude-desktop-usage) – Claude-Nutzung (Sitzung und Woche) in Prozent mit der Zeit bis zur Rücksetzung.
+- [Copilot Control](https://github.com/bullworks-at/BullDeck-copilot-control) – eine Taste für Copilot: blendet den Copilot-Bereich im aktiven Office-Programm bzw. in Edge ein und aus, sonst die Copilot-App.
 - [Dictation](https://github.com/bullworks-at/BullDeck-dictation) – Taste gedrückt halten und sprechen: das Windows-Diktieren schreibt dort, wo der Cursor steht.
 - [Fusion Icons](https://github.com/bullworks-at/BullDeck-fusion-icons) – Tasten mit Icons aus der installierten Autodesk Fusion, bleiben über Fusion-Updates erhalten.
-- [Browser-Favoriten](https://github.com/bullworks-at/BullDeck-browser-favoriten) – eine Taste öffnet am Bildschirm ein Favoriten-Menü wie in Edge (Favoriten von Edge, Chrome oder Firefox); ein Favorit öffnet sich im Standardbrowser.
+- [Home Assistant Control](https://github.com/bullworks-at/BullDeck-home-assistant) – Tasten aus deinen Home-Assistant-Dashboards (Dashboard → Ansicht → Bereich → Knopf oder Anzeige), bleiben mit der Karte verbunden; nur Verbindung zu deinem Home Assistant, keine Telemetrie.
+- [Snowman Shooter](https://github.com/bullworks-at/BullDeck-snowman-shooter) – kleines Spiel: Schneemänner fliegen über den Bildschirm und werden mit der Maus abgeschossen.
+- [Sound Control](https://github.com/bullworks-at/BullDeck-sound-control) – Gesamtlautstärke, Lautstärke pro App, Mikrofon und Ausgabegerät, mit aktuellem Zustand auf den Tasten.
+- [Teams Control](https://github.com/bullworks-at/BullDeck-teams-control) – Mikrofon, Kamera, Hand heben, Reaktionen, Chat-Emojis, Bildschirm freigeben und mehr für das neue Microsoft Teams. Nach einem Teams-Update im Meeting im Plugin-Ordner `TeamsControl.exe probe --menu` ausführen; das Ergebnis steht in `teams-probe.log` im Plugin-Ordner.
+- [Zwischenablage](https://github.com/bullworks-at/BullDeck-Zwischenablage) – Tasten mit hinterlegtem Text für die Zwischenablage: ASCII (z. B. für KI-Prompts in Copilot oder ChatGPT) oder RTF mit Formatierung (z. B. für Signaturen in Outlook oder Word).
 
 ## config.json
 
@@ -221,6 +225,17 @@ Jedes Paket = Report-ID `00` + `CRT\0\0` + Befehl, aufgefüllt auf die Report-Gr
 | HAN | `HAN` | Display aus |
 
 Tastenmeldung: `ACK 00 00 'O' 'K' 00 00 <taste> <zustand>`.
+
+## Datenschutz
+
+BullDeck **sammelt keine Daten**, enthält keine Statistik oder Telemetrie und **überträgt nichts über dich oder deine Konfiguration** – weder an mich (den Entwickler, bullworks-at) noch an irgendeinen anderen Web-Dienst.
+
+Die einzigen Verbindungen ins Internet:
+
+- **Update-Prüfung bei GitHub:** beim Start höchstens einmal pro Woche (oder über „Alles auf Updates prüfen“) fragt BullDeck die öffentliche Release-Liste von BullDeck und den Plugins ab. Heruntergeladen wird nur, wenn du auf „Aktualisieren“ bzw. „Update“ klickst.
+- **Setup:** lädt BullDeck und die gewählten Plugins von GitHub und bei Bedarf .NET von Microsoft.
+
+Tablets sind nur über USB bzw. Bluetooth mit deinem PC verbunden. Plugins anderer Hersteller können eigene Verbindungen aufbauen – das liegt nicht in der Hand von BullDeck.
 
 ## Lizenz und Hinweise
 
