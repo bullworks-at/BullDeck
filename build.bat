@@ -47,10 +47,10 @@ if defined TEAMS (
   )
 )
 
-rem Fusion Icons ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-fusion-icons).
-if exist ..\BullDeck-fusion-icons\FusionIcons.csproj (
-  echo Baue Plugin Fusion Icons ...
-  dotnet publish ..\BullDeck-fusion-icons\FusionIcons.csproj -c Release -o bin\plugins\com.github.bullworks-at.fusionicons.sdPlugin
+rem Fusion Control ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-fusion-control).
+if exist ..\BullDeck-fusion-control\FusionControl.csproj (
+  echo Baue Plugin Fusion Control ...
+  dotnet publish ..\BullDeck-fusion-control\FusionControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.fusioncontrol.sdPlugin
   if errorlevel 1 goto fehler
 )
 

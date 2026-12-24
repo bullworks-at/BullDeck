@@ -27,6 +27,7 @@ public sealed partial class DeckApp
     /// <summary>Webseiten mit Plugins (Plugin-Dialog → „Plugin Webpages“). Nur diese Adressen werden geöffnet.</summary>
     static readonly Dictionary<string, string> PluginWebpages = new()
     {
+        ["bullworks"] = "https://github.com/bullworks-at?tab=repositories&q=bulldeck&type=&language=&sort=",
         ["openaction"] = "https://marketplace.tacto.live/",
     };
 
@@ -139,6 +140,12 @@ public sealed partial class DeckApp
             case "/api/key/links": return SubmenuLinks(gv, body);
             case "/api/gui/window": return SaveGuiWindow(body);
             case "/api/deck/create": return CreateDeck(body);
+            case "/api/tablet/approve":
+                if ((string?)body["id"] is { Length: > 0 } aid) ApproveTablet(aid, (bool?)body["allow"] ?? false);
+                lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
+            case "/api/tablet/forget":
+                if ((string?)body["id"] is { Length: > 0 } fid) ForgetTablet(fid);
+                lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
             case "/api/deck/update": return UpdateDeck(gv, body);
             case "/api/deck/delete": return DeleteDeck(gv);
             case "/api/device/clear":
@@ -306,13 +313,21 @@ public sealed partial class DeckApp
             {
                 ["id"] = t.id, ["name"] = t.name, ["via"] = t.via, ["w"] = t.w, ["h"] = t.h, ["assigned"] = t.assigned,
             }).ToArray()),
+            ["pendingTablets"] = new JsonArray((Tablets?.Pending() ?? []).Select(t => (JsonNode)new JsonObject
+            {
+                ["id"] = t.id, ["name"] = t.name, ["via"] = t.via,
+            }).ToArray()),
+            ["approvedTablets"] = new JsonArray(ApprovedTablets().OfType<JsonObject>().Select(o => (JsonNode)new JsonObject
+            {
+                ["id"] = (string?)o["id"], ["name"] = (string?)o["name"], ["bt"] = !string.IsNullOrEmpty((string?)o["bt"]),
+            }).ToArray()),
             ["adbStatus"] = Tablets?.AdbStatus ?? "",
             ["androidApps"] = new JsonArray((def.Type == DeckDef.Tablet ? Tablets?.AppsOf(def.Id) ?? [] : [])
                 .Select(a => (JsonNode)new JsonObject { ["pkg"] = a.pkg, ["name"] = a.name }).ToArray()),
             ["btStatus"] = Tablets?.BtStatus ?? "",
             ["limits"] = new JsonObject
             {
-                ["minKeySize"] = DeckDef.MinKeySize, ["maxKeySize"] = DeckDef.MaxKeySize, ["maxRowsCols"] = DeckDef.MaxRowsCols,
+                ["minKeySize"] = DeckDef.MinKeySize, ["maxKeySize"] = DeckDef.MaxKeySize, ["maxRowsCols"] = DeckDef.MaxRowsCols, ["maxTabletKeys"] = TabletServer.MaxKeys,
                 ["defaultKeySize"] = DeckDef.DefaultKeySize,
             },
             ["page"] = v.Page, ["startPage"] = def.StartPage,
@@ -483,8 +498,10 @@ public sealed partial class DeckApp
         : n is JsonValue s && s.TryGetValue<string>(out var t) && int.TryParse(t, out var j) ? j : null;
 
     /// <summary>Raster prüfen: Zeilen/Spalten 1–50, Tastengröße 32–256 px.</summary>
-    static string? CheckGrid(int? rows, int? cols, int? keySize)
+    static string? CheckGrid(int? rows, int? cols, int? keySize, bool tablet = false)
     {
+        if (tablet && rows is int tr && cols is int tc && tr >= 1 && tc >= 1 && (long)tr * tc > TabletServer.MaxKeys)
+            return $"Ein Tablet-Deck hat höchstens {TabletServer.MaxKeys} Tasten (Zeilen × Spalten).";
         if (rows is < 1 or > DeckDef.MaxRowsCols || cols is < 1 or > DeckDef.MaxRowsCols)
             return $"Zeilen und Spalten müssen zwischen 1 und {DeckDef.MaxRowsCols} liegen.";
         if (keySize is < DeckDef.MinKeySize or > DeckDef.MaxKeySize)
@@ -531,7 +548,7 @@ public sealed partial class DeckApp
         var type = (string?)body["type"] ?? DeckDef.Virtual;
         if (type != DeckDef.Virtual && type != DeckDef.Tablet) return HttpResponse.Text("Unbekannter Deck-Typ.", 400);
         int rows = IntOf(body["rows"]) ?? 3, cols = IntOf(body["cols"]) ?? 5, size = IntOf(body["keySize"]) ?? DeckDef.DefaultKeySize;
-        if (CheckGrid(rows, cols, size) is { } err) return HttpResponse.Text(err, 400);
+        if (CheckGrid(rows, cols, size, type == DeckDef.Tablet) is { } err) return HttpResponse.Text(err, 400);
         DeckView v;
         lock (_sync)
         {
@@ -558,7 +575,10 @@ public sealed partial class DeckApp
     HttpResponse UpdateDeck(DeckView v, JsonObject body)
     {
         int? rows = IntOf(body["rows"]), cols = IntOf(body["cols"]), size = IntOf(body["keySize"]);
-        if (CheckGrid(rows, cols, size) is { } err) return HttpResponse.Text(err, 400);
+        bool isTablet; int oldRows, oldCols;
+        lock (_sync) { var od = Def(v); isTablet = od.Type == DeckDef.Tablet; oldRows = od.Rows; oldCols = od.Cols; }
+        if (CheckGrid(rows, cols, size, isTablet) is { } err) return HttpResponse.Text(err, 400);
+        if (isTablet && CheckGrid(rows ?? oldRows, cols ?? oldCols, null, true) is { } err2) return HttpResponse.Text(err2, 400);
         lock (_sync)
         {
             var d = Def(v);
