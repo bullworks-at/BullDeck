@@ -159,6 +159,7 @@ public sealed partial class DeckApp
         static string OrientationOf(DeckDef d) => (string?)d.Node["orientation"] is "landscape" or "portrait" ? (string)d.Node["orientation"]! : "";
         Tablets = new TabletServer(_baseDir, Cfg.Device.ImageSize, _appDir)
         {
+            IsApproved = TabletApproved,
             DeckFor = tid =>
             {
                 lock (_sync)
@@ -209,6 +210,66 @@ public sealed partial class DeckApp
         };
         Tablets.Start();
     }
+    /// <summary>
+    /// Zugelassene Tablets (config.json „tablets_approved“: id, name, bt = Bluetooth-Adresse beim ersten Bluetooth-Kontakt).
+    /// Beim ersten Start mit dieser Liste gelten alle Tablets, die schon einem Deck zugeordnet sind, als zugelassen.
+    /// </summary>
+    JsonArray ApprovedTablets()
+    {
+        if (Cfg.Root["tablets_approved"] is JsonArray a) return a;
+        a = new JsonArray();
+        foreach (var d in Cfg.Decks.Where(d => d.Type == DeckDef.Tablet && TabletIdOf(d) != null))
+            a.Add(new JsonObject { ["id"] = TabletIdOf(d), ["name"] = (string?)d.Node["tablet"]?["name"] ?? "Tablet" });
+        Cfg.Root["tablets_approved"] = a;
+        SaveConfig();
+        if (a.Count > 0) Log.Info($"Tablets: {a.Count} bereits zugeordnete(s) Tablet(s) als zugelassen übernommen");
+        return a;
+    }
+
+    bool TabletApproved(string id, string via, string peer)
+    {
+        lock (_sync)
+        {
+            if (ApprovedTablets().OfType<JsonObject>().FirstOrDefault(o => (string?)o["id"] == id) is not { } e) return false;
+            if (via != "bt" || peer.Length == 0) return true;
+            // Bluetooth: an die Adresse binden, die zuerst kam; eine andere Adresse mit derselben Kennung muss neu zugelassen werden
+            var bt = (string?)e["bt"];
+            if (string.IsNullOrEmpty(bt)) { e["bt"] = peer; SaveConfig(); return true; }
+            return string.Equals(bt, peer, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Wartendes Tablet zulassen oder (bis zum Neustart) ablehnen.</summary>
+    internal void ApproveTablet(string id, bool allow)
+    {
+        var t = Tablets?.PendingInfo(id);
+        if (!allow) { Log.Info($"Tablet abgelehnt: {t?.name ?? id}"); Tablets?.Disconnect(id, reject: true); return; }
+        lock (_sync)
+        {
+            var a = ApprovedTablets();
+            foreach (var old in a.OfType<JsonObject>().Where(o => (string?)o["id"] == id).ToList()) a.Remove(old);
+            var e = new JsonObject { ["id"] = id, ["name"] = t?.name ?? "Tablet" };
+            if (t is { via: "bt" } p && p.peer.Length > 0) e["bt"] = p.peer;
+            a.Add(e);
+            SaveConfig();
+        }
+        Log.Info($"Tablet zugelassen: {t?.name ?? id}");
+        Tablets?.Recheck(id);
+    }
+
+    /// <summary>Zulassung entfernen: das Tablet wird getrennt und muss beim nächsten Verbinden neu zugelassen werden.</summary>
+    internal void ForgetTablet(string id)
+    {
+        lock (_sync)
+        {
+            var a = ApprovedTablets();
+            foreach (var old in a.OfType<JsonObject>().Where(o => (string?)o["id"] == id).ToList()) a.Remove(old);
+            SaveConfig();
+        }
+        Log.Info($"Tablet-Zulassung entfernt: {id}");
+        Tablets?.Disconnect(id, reject: false);
+    }
+
     DeckView? View(string? id) => id != null && _views.TryGetValue(id, out var v) ? v : null;
 
     // ------------------------------------------------------------------ Positionen
@@ -987,9 +1048,29 @@ public sealed partial class DeckApp
     /// config.json laden. Ist sie noch im alten Format (eine Seitenliste), wird vor dem Umstellen
     /// eine Sicherung „config-sicherung-vor-mehreren-decks-&lt;datum&gt;.json“ daneben abgelegt.
     /// </summary>
+    /// <summary>
+    /// Umbenannte Plugins: alte Kennung → neue. Tasten mit der alten Kennung werden beim Laden umgestellt,
+    /// damit sie nach dem Umbenennen nicht „Plugin fehlt“ zeigen.
+    /// </summary>
+    static readonly (string Old, string New)[] RenamedPlugins =
+    [
+        ("com.github.bullworks-at.fusionicons", "com.github.bullworks-at.fusioncontrol"),   // Fusion Icons → Fusion Control (Dez 2026)
+    ];
+
     static Config LoadConfig(string path)
     {
         var text = File.ReadAllText(path);
+        var renamed = text;
+        foreach (var (o, n) in RenamedPlugins)
+            renamed = renamed.Replace($"\"{o}.", $"\"{n}.").Replace($"\"{o}\"", $"\"{n}\"");
+        if (renamed != text)
+        {
+            var backup = Path.Combine(Path.GetDirectoryName(path)!, $"config-sicherung-vor-umbenennung-{DateTime.Now:yyyy-MM-dd-HHmmss}.json");
+            File.WriteAllText(backup, text);
+            File.WriteAllText(path, renamed);
+            Log.Info($"Umbenannte Plugins in der Konfiguration umgestellt – Sicherung: {backup}");
+            text = renamed;
+        }
         var c = Config.Parse(text);
         if (c.Migrated)
         {

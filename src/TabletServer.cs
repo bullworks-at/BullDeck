@@ -51,6 +51,18 @@ public sealed class TabletServer : IDisposable
     public Action<string, int, bool>? KeyEvent;
     /// <summary>Alle Tasten eines Decks neu schicken.</summary>
     public Action<string>? NeedDeck;
+    /// <summary>
+    /// Ist dieses Tablet zugelassen? (Kennung, Weg „usb“/„bt“, Gegenstelle = Bluetooth-Adresse bzw. leer).
+    /// Nicht zugelassene Tablets dürfen nichts auslösen, bis sie in der Oberfläche zugelassen werden.
+    /// </summary>
+    public Func<string, string, string, bool>? IsApproved;
+    /// <summary>Höchstens so viele Tasten je Tablet-Deck (wie in der App).</summary>
+    public const int MaxKeys = 400;
+    /// <summary>Längste Zeile vom Tablet (App-Symbol als PNG in Base64, App-Liste); längere trennen die Verbindung.</summary>
+    internal const int MaxLine = 4 * 1024 * 1024;
+    /// <summary>Für diesen Lauf abgelehnte Tablets: werden sofort getrennt.</summary>
+    readonly HashSet<string> _rejected = [];
+
     /// <summary>Akkustand des Tablets eines Decks hat sich geändert (Deck-Kennung).</summary>
     public Action<string>? BatteryChanged;
 
@@ -105,7 +117,7 @@ public sealed class TabletServer : IDisposable
                 // USB-Verbindungen kommen über den ADB-Dienst des eigenen Benutzers – andere Benutzer ablehnen
                 if (!LocalPeer.IsOwnUser(c, "Tablets")) { c.Close(); continue; }
                 c.NoDelay = true;
-                StartConn(c.GetStream(), "usb", c);
+                StartConn(c.GetStream(), "usb", c, "");
             }
             catch (OperationCanceledException) { return; }
             catch (Exception e) { Log.Debug("Tablets: " + e.Message); await Task.Delay(500); }
@@ -126,7 +138,7 @@ public sealed class TabletServer : IDisposable
             // Die alte Winsock-Anmeldung (WSASetService) scheiterte mit Fehler 10022.
             try
             {
-                using var rt = await BluetoothRt.Listen(ServiceUuid, "BullDeck", (stream, owner) => StartConn(stream, "bt", owner));
+                using var rt = await BluetoothRt.Listen(ServiceUuid, "BullDeck", (stream, owner, peer) => StartConn(stream, "bt", owner, peer));
                 lastError = "";
                 BtStatus = "Bluetooth bereit";
                 Log.Info($"Tablets: Bluetooth-Dienst bereit ({rt.Info})");
@@ -179,7 +191,7 @@ public sealed class TabletServer : IDisposable
             {
                 var c = await s.AcceptAsync(_stop.Token);
                 errors = 0;
-                StartConn(new NetworkStream(c, ownsSocket: true), "bt", c);
+                StartConn(new NetworkStream(c, ownsSocket: true), "bt", c, c.RemoteEndPoint?.ToString() ?? "");
             }
             catch (OperationCanceledException) { return; }
             catch (Exception e)
@@ -191,9 +203,9 @@ public sealed class TabletServer : IDisposable
         }
     }
 
-    void StartConn(Stream s, string via, IDisposable owner)
+    void StartConn(Stream s, string via, IDisposable owner, string peer)
     {
-        var c = new Conn(this, s, via, owner);
+        var c = new Conn(this, s, via, owner) { Peer = peer };
         lock (_conns) _conns.Add(c);
         new Thread(c.ReadLoop) { IsBackground = true, Name = "tablet-read" }.Start();
     }
@@ -206,13 +218,45 @@ public sealed class TabletServer : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Verbundene Tablets (eines je Kennung; USB vor Bluetooth).</summary>
+    /// <summary>Verbundene, zugelassene Tablets (eines je Kennung; USB vor Bluetooth).</summary>
     public List<(string id, string name, string via, int w, int h, bool assigned)> Tablets()
     {
         lock (_conns)
-            return _conns.Where(c => c.Id != null).GroupBy(c => c.Id!)
+            return _conns.Where(c => c.Id != null && c.Approved).GroupBy(c => c.Id!)
                 .Select(g => g.OrderBy(c => c.Via == "usb" ? 0 : 1).First())
                 .Select(c => (c.Id!, c.Name, c.Via, c.W, c.H, c.DeckId != null)).ToList();
+    }
+
+    /// <summary>Verbundene Tablets, die auf die Freigabe warten (eines je Kennung).</summary>
+    public List<(string id, string name, string via)> Pending()
+    {
+        lock (_conns)
+            return _conns.Where(c => c.Id != null && !c.Approved).GroupBy(c => c.Id!)
+                .Select(g => g.First()).Select(c => (c.Id!, c.Name, c.Via)).ToList();
+    }
+
+    /// <summary>Gegenstelle (Bluetooth-Adresse) einer wartenden Verbindung, zum Merken bei der Freigabe.</summary>
+    public (string name, string via, string peer)? PendingInfo(string id)
+    {
+        lock (_conns)
+            return _conns.FirstOrDefault(c => c.Id == id && !c.Approved) is { } c ? (c.Name, c.Via, c.Peer) : null;
+    }
+
+    /// <summary>Wartende Verbindungen dieses Tablets neu prüfen (nach der Freigabe in der Oberfläche).</summary>
+    public void Recheck(string id)
+    {
+        List<Conn> waiting;
+        lock (_conns) { _rejected.Remove(id); waiting = _conns.Where(c => c.Id == id && !c.Approved).ToList(); }
+        foreach (var c in waiting) OnHello(c);
+    }
+
+    /// <summary>Tablet ablehnen (bis zum Neustart von BullDeck) bzw. Zulassung entfernen: Verbindungen trennen.</summary>
+    public void Disconnect(string id, bool reject)
+    {
+        List<Conn> all;
+        lock (_conns) { if (reject) _rejected.Add(id); all = _conns.Where(c => c.Id == id).ToList(); }
+        foreach (var c in all) c.Close();
+        Changed?.Invoke();
     }
 
     Conn? ActiveFor(string deckId)
@@ -251,7 +295,7 @@ public sealed class TabletServer : IDisposable
     public void Reassign()
     {
         List<Conn> all;
-        lock (_conns) all = _conns.Where(c => c.Id != null).ToList();
+        lock (_conns) all = _conns.Where(c => c.Id != null && c.Approved).ToList();
         var redraw = new HashSet<string>();
         foreach (var g in all.GroupBy(c => c.Id!))
         {
@@ -295,6 +339,18 @@ public sealed class TabletServer : IDisposable
 
     internal void OnHello(Conn c)
     {
+        bool rejected;
+        lock (_conns) rejected = _rejected.Contains(c.Id!);
+        if (rejected) { c.Close(); return; }
+        c.Approved = IsApproved?.Invoke(c.Id!, c.Via, c.Peer) ?? true;
+        if (!c.Approved)
+        {
+            // Nicht zugelassen: nichts auslösen, die App zeigt „Freigabe nötig“, die Oberfläche fragt nach
+            Log.Info($"Tablet wartet auf Freigabe: {c.Name} ({c.Via}{(c.Peer.Length > 0 ? ", " + c.Peer : "")})");
+            c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = false, ["pending"] = true, ["name"] = c.Name });
+            Changed?.Invoke();
+            return;
+        }
         Log.Info($"Tablet verbunden: {c.Name} ({c.Via}, {c.W}×{c.H})");
         Hello?.Invoke(c.Id!, c.Name, c.W, c.H);
         Reassign();
@@ -303,7 +359,7 @@ public sealed class TabletServer : IDisposable
 
     internal void OnKey(Conn c, int pos, bool down)
     {
-        if (c.Active && c.DeckId is { } d && pos >= 1 && pos <= c.Rows * c.Cols) KeyEvent?.Invoke(d, pos, down);
+        if (c.Approved && c.Active && c.DeckId is { } d && pos >= 1 && pos <= c.Rows * c.Cols) KeyEvent?.Invoke(d, pos, down);
     }
 
     public void Dispose()
@@ -323,6 +379,10 @@ public sealed class TabletServer : IDisposable
     {
         public readonly string Via = via;
         public string? Id;
+        /// <summary>Bluetooth-Adresse der Gegenstelle (leer bei USB).</summary>
+        public string Peer = "";
+        /// <summary>In BullDeck zugelassen? Sonst wird außer „hello“ und „ping“ nichts angenommen.</summary>
+        public volatile bool Approved;
         public string Name = "Tablet";
         public int W = 1280, H = 800;
         public string? DeckId;
@@ -355,17 +415,17 @@ public sealed class TabletServer : IDisposable
         {
             try
             {
-                using var r = new StreamReader(stream, new UTF8Encoding(false));
+                var r = new LineReader(stream, MaxLine);
                 string? line;
                 while (!_closed && (line = r.ReadLine()) != null)
                 {
                     if (line.Length == 0) continue;
-                    if (line.Length > 1_000_000) break;
                     JsonObject m;
                     try { m = JsonNode.Parse(line)!.AsObject(); } catch { continue; }
                     Handle(m);
                 }
             }
+            catch (LineTooLongException) { Log.Warn($"Tablet {Name} ({Via}): Nachricht zu lang – Verbindung getrennt"); }
             catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { }
             catch (Exception e) { Log.Error("Tablet: " + e.Message); }
             finally { Close(); }
@@ -373,9 +433,13 @@ public sealed class TabletServer : IDisposable
 
         void Handle(JsonObject m)
         {
-            switch ((string?)m["t"])
+            var t = (string?)m["t"];
+            // Vor der Anmeldung bzw. Freigabe nur „hello“ und „ping“
+            if (!Approved && t is not ("hello" or "ping")) return;
+            switch (t)
             {
                 case "hello":
+                    if (Id != null) return;     // nur einmal je Verbindung
                     Id = ((string?)m["id"] ?? "").Trim();
                     if (Id.Length == 0 || Id.Length > 100) { Close(); return; }
                     Name = ((string?)m["name"] ?? "Tablet").Trim();
@@ -619,6 +683,9 @@ static class Bluetooth
         var s = new Socket((AddressFamily)AF_BTH, SocketType.Stream, (ProtocolType)BTHPROTO_RFCOMM);
         try
         {
+            // Nur gekoppelte, authentifizierte und verschlüsselte Verbindungen (SO_BTH_AUTHENTICATE, SO_BTH_ENCRYPT)
+            s.SetSocketOption((SocketOptionLevel)3 /* SOL_RFCOMM */, (SocketOptionName)unchecked((int)0x80000001), true);
+            s.SetSocketOption((SocketOptionLevel)3, (SocketOptionName)0x00000002, true);
             s.Bind(new BthEndPoint(0, Guid.Empty, 0xFFFFFFFF /* BT_PORT_ANY */));
             s.Listen(4);
             // Vergebenen Kanal und Funkadresse direkt bei Windows abfragen: .NET liefert hier u. U. noch den
@@ -698,7 +765,7 @@ sealed class BluetoothRt : IDisposable
         Windows.Devices.Radios.Radio? radio, string info)
     { _provider = p; _listener = l; _radio = radio; Info = info; }
 
-    public static async Task<BluetoothRt> Listen(Guid service, string name, Action<Stream, IDisposable> onConnection)
+    public static async Task<BluetoothRt> Listen(Guid service, string name, Action<Stream, IDisposable, string> onConnection)
     {
         var adapter = await Windows.Devices.Bluetooth.BluetoothAdapter.GetDefaultAsync()
             ?? throw new InvalidOperationException("kein Bluetooth-Adapter gefunden");
@@ -711,11 +778,14 @@ sealed class BluetoothRt : IDisposable
         listener.ConnectionReceived += (_, e) =>
         {
             var sock = e.Socket;
-            try { onConnection(new DuplexStream(sock.InputStream.AsStreamForRead(0), sock.OutputStream.AsStreamForWrite(0), sock), sock); }
+            string peer = "";
+            try { peer = sock.Information.RemoteAddress?.RawName ?? ""; } catch { }
+            try { onConnection(new DuplexStream(sock.InputStream.AsStreamForRead(0), sock.OutputStream.AsStreamForWrite(0), sock), sock, peer); }
             catch (Exception ex) { Log.Debug("Tablets (Bluetooth): " + ex.Message); sock.Dispose(); }
         };
         await listener.BindServiceNameAsync(provider.ServiceId.AsString(),
-            Windows.Networking.Sockets.SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
+            // Nur gekoppelte Geräte mit Authentifizierung und Verschlüsselung
+            Windows.Networking.Sockets.SocketProtectionLevel.BluetoothEncryptionWithAuthentication);
         // Dienstname im SDP-Eintrag (Attribut 0x100, Text)
         var bytes = Encoding.UTF8.GetBytes(name);
         var w = new Windows.Storage.Streams.DataWriter();
@@ -765,3 +835,43 @@ sealed class BluetoothRt : IDisposable
     }
 }
 #endif
+
+sealed class LineTooLongException() : IOException("Zeile zu lang");
+
+/// <summary>
+/// Liest Zeilen (UTF-8, Ende \n) mit Längengrenze: belegt höchstens <c>max</c> Byte und wirft
+/// <see cref="LineTooLongException"/>, sobald eine Zeile länger wird – ohne sie ganz zu lesen.
+/// </summary>
+sealed class LineReader(Stream stream, int max)
+{
+    readonly byte[] _in = new byte[64 * 1024];
+    int _pos, _len;
+    byte[] _line = new byte[8 * 1024];
+
+    public string? ReadLine()
+    {
+        int n = 0;
+        while (true)
+        {
+            if (_pos == _len)
+            {
+                _len = stream.Read(_in, 0, _in.Length); _pos = 0;
+                if (_len <= 0) { _len = 0; return n == 0 ? null : Done(n); }
+            }
+            int nl = Array.IndexOf(_in, (byte)'\n', _pos, _len - _pos);
+            int take = (nl < 0 ? _len : nl) - _pos;
+            if (n + take > max) throw new LineTooLongException();
+            if (n + take > _line.Length) Array.Resize(ref _line, Math.Min(max, Math.Max(_line.Length * 2, n + take)));
+            Buffer.BlockCopy(_in, _pos, _line, n, take);
+            n += take; _pos += take;
+            if (nl >= 0) { _pos++; if (n > 0 && _line[n - 1] == '\r') n--; return Done(n); }
+        }
+    }
+
+    string Done(int n)
+    {
+        var s = Encoding.UTF8.GetString(_line, 0, n);
+        if (_line.Length > 64 * 1024) _line = new byte[8 * 1024];
+        return s;
+    }
+}

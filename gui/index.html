@@ -215,6 +215,12 @@
   .dropzone .btn { white-space: nowrap; flex: none; }
   .msg { min-height: 20px; margin: -4px 0 10px; }
   .offline-note.info { color: var(--muted); }
+  .tablet-ask { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 8px; text-align: center; }
+  .tablet-ask p { margin: 0 0 8px; }
+  .tablet-ask .btn { margin: 0 4px; }
+  .approved-list { margin: 6px 0 0; padding: 0; list-style: none; }
+  .approved-list li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .approved-list li span { flex: 1; }
   .deckform { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 4px 0 12px; }
   .deckform label { color: var(--muted); }
   .deckform input, .deckform select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
@@ -296,6 +302,7 @@
       <p class="hint"><button class="btn" id="clearDevice" type="button" title="Löscht alle im Gerät gespeicherten Tastenbilder und zeichnet die Seite neu">Gerätespeicher leeren</button></p>
       <p class="hint">Rechtsklick auf eine Taste: belegen. Ziehen: verschieben. Doppelklick: auslösen bzw. Untermenü öffnen.</p>
       <p class="offline-note" id="offline" hidden></p>
+      <div class="tablet-ask" id="tabletAsk" role="alert" hidden></div>
     </div>
   </section>
   <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Breite der Einstellungen" title="Ziehen: Breite ändern · Doppelklick: zurücksetzen"></div>
@@ -362,6 +369,7 @@
       <label for="dTablet" id="dTabletLabel">Tablet</label>
       <select id="dTablet"></select>
       <p class="note" id="dTabletNote"></p>
+      <ul class="approved-list" id="dApproved" aria-label="Zugelassene Tablets"></ul>
       <label for="dOrient" id="dOrientLabel">Ausrichtung</label>
       <select id="dOrient">
         <option value="landscape">Querformat</option>
@@ -455,6 +463,7 @@
     <section class="webpages" aria-labelledby="webpagesTitle">
       <h3 id="webpagesTitle">Plugin Webpages</h3>
       <ul>
+        <li><a class="plink" href="https://github.com/bullworks-at?tab=repositories&amp;q=bulldeck&amp;type=&amp;language=&amp;sort=" data-webpage="bullworks">bullworks-at BullDeck Plugins</a></li>
         <li><a class="plink" href="https://marketplace.tacto.live/" data-webpage="openaction">OpenAction Marketplace</a></li>
       </ul>
     </section>
@@ -785,7 +794,24 @@ function editingPanel() {
   const a = document.activeElement;
   return panelPos === selected && a && $("#side").contains(a) && a.matches("input, textarea, select");
 }
-function render() { renderHeader(); renderDeck(); if (!editingPanel()) renderPanel(); renderPlugins(); }
+function render() { renderHeader(); renderTabletAsk(); renderDeck(); if (!editingPanel()) renderPanel(); renderPlugins(); }
+
+/** Neue Tablets dürfen erst nach Freigabe Tasten senden: hier zulassen oder ablehnen. */
+function renderTabletAsk() {
+  const box = $("#tabletAsk"), list = S.pendingTablets || [];
+  box.hidden = !list.length;
+  box.replaceChildren(...list.map(t => h("div", {},
+    h("p", {}, `Neues Tablet „${t.name}“ (${t.via === "usb" ? "USB" : "Bluetooth"}) möchte sich mit BullDeck verbinden. Nur zulassen, wenn es dein Tablet ist.`),
+    h("button", { class: "btn primary", type: "button", onclick: () => tabletApprove(t.id, true) }, "Zulassen"),
+    h("button", { class: "btn", type: "button", onclick: () => tabletApprove(t.id, false) }, "Ablehnen"))));
+}
+async function tabletApprove(id, allow) {
+  try { S = await api("/api/tablet/approve", { deck: curDeck, id, allow }); render(); } catch (e) { alert(e.message); }
+}
+async function tabletForget(id) {
+  if (!confirm("Zulassung entfernen? Das Tablet wird getrennt und muss beim nächsten Verbinden neu zugelassen werden.")) return;
+  try { S = await api("/api/tablet/forget", { deck: curDeck, id }); render(); fillTablets(deckDlgMode === "new" ? {} : S.deck); } catch (e) { alert(e.message); }
+}
 // Taste hat eine neue Aktion bzw. neuen Inhalt: Konfiguration immer neu aufbauen (auch wenn gerade ein Feld den Fokus hat)
 // und ein noch ausstehendes Speichern der alten Einstellungen verwerfen, sonst überschreibt es die neue Aktion.
 function renderNewKey() {
@@ -1308,6 +1334,7 @@ function checkDeckForm() {
   let err = null;
   if (!sizeOk) err = `Die Tastengröße muss zwischen ${L.minKeySize} und ${L.maxKeySize} px liegen.`;
   else if (!Number.isInteger(rows) || rows < 1 || !Number.isInteger(cols) || cols < 1) err = "Zeilen und Spalten müssen ganze Zahlen ab 1 sein.";
+  else if (type === "tablet" && rows * cols > (L.maxTabletKeys || 400)) err = `Ein Tablet-Deck hat höchstens ${L.maxTabletKeys || 400} Tasten (Zeilen × Spalten).`;
   else if (cols > maxCols || rows > maxRows) err = `Zu groß: Bei ${size} px passen höchstens ${maxCols} Spalten × ${maxRows} Zeilen. Kleinere Tasten erlauben mehr.`;
   note.className = "note" + (err ? " bad" : "");
   note.textContent = err ?? `Bei ${size} px passen höchstens ${maxCols} Spalten × ${maxRows} Zeilen (${scr.src}: ${scr.w} × ${scr.h} px).`;
@@ -1358,6 +1385,10 @@ function fillTablets(d) {
     : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per USB-Kabel (USB-Debugging an) oder Bluetooth (mit dem PC gekoppelt) verbinden.";
   if (S.adbStatus) $("#dTabletNote").textContent += " " + S.adbStatus + ".";
   if (S.btStatus) $("#dTabletNote").textContent += " " + S.btStatus + ".";
+  const ap = S.approvedTablets || [];
+  $("#dApproved").replaceChildren(...(ap.length ? [h("li", {}, h("span", {}, "Zugelassene Tablets:"))] : []),
+    ...ap.map(t => h("li", {}, h("span", {}, `${t.name}${t.bt ? " (Bluetooth gemerkt)" : ""}`),
+      h("button", { class: "btn", type: "button", onclick: () => tabletForget(t.id) }, "Entfernen"))));
 }
 
 /** Fenster-Einstellungen nur bei virtuellen Decks. „Platz reservieren“ gilt nur, wenn das Deck immer sichtbar ist. */
@@ -1365,7 +1396,7 @@ function showWinOpts() {
   const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
   $("#dWin").hidden = type !== "virtual";
   $("#dColorLabel").hidden = $("#dColorRow").hidden = type !== "virtual";
-  $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = type !== "tablet";
+  $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = $("#dApproved").hidden = type !== "tablet";
   $("#dOrient").hidden = $("#dOrientLabel").hidden = type !== "tablet";
   $("#dReserve").disabled = !$("#dTop").checked;
 }
