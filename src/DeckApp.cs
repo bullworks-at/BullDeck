@@ -57,7 +57,7 @@ public sealed partial class DeckApp
     public PluginHost Plugins { get; }
     /// <summary>Fenster der virtuellen Decks (nur Windows).</summary>
     DeckWindows? Windows;
-    /// <summary>Verbindung zu den Tablet-Apps (USB über ADB, Bluetooth).</summary>
+    /// <summary>Verbindung zu den Tablet-Apps (Bluetooth).</summary>
     internal TabletServer? Tablets;
     public WebServer? Server { get; private set; }
     /// <summary>Zustand des fifine-Decks.</summary>
@@ -157,7 +157,7 @@ public sealed partial class DeckApp
     void StartTablets()
     {
         static string OrientationOf(DeckDef d) => (string?)d.Node["orientation"] is "landscape" or "portrait" ? (string)d.Node["orientation"]! : "";
-        Tablets = new TabletServer(_baseDir, Cfg.Device.ImageSize, _appDir)
+        Tablets = new TabletServer(_baseDir, Cfg.Device.ImageSize)
         {
             IsApproved = TabletApproved,
             DeckFor = tid =>

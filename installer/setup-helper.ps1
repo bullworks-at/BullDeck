@@ -4,8 +4,7 @@
 #   2. heruntergeladenes BullDeck-win-x64.zip in den Programmordner entpacken
 #   3. .NET 10 prüfen – fehlt es, eine eigene Laufzeit nach <Programmordner>\dotnet laden (ohne Admin-Rechte)
 #   4. die im Setup ausgewählten BullDeck-Plugins von GitHub nach %LocalAppData%\BullDeck\plugins laden
-#   5. auf Wunsch ADB (Tablets am USB-Kabel) nach <Programmordner>\adb laden
-#   6. die fifine-Software beenden, falls sie läuft
+#   5. die fifine-Software beenden, falls sie läuft
 # Fortschritt steht zeilenweise in -Status (das Setup zeigt die letzte Zeile an), Fehler und Details in -Log.
 # Am Ende schreibt es den Rückgabewert (0 = gut) in -Done.
 #
@@ -22,8 +21,7 @@ param(
     [string] $Log,
     [string] $Done,
     [string] $PluginList,
-    [string] $ListPlugins,
-    [switch] $Adb
+    [string] $ListPlugins
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,7 +137,7 @@ try {
         throw 'Das heruntergeladene Paket ist unvollständig (BullDeckHost.exe oder gui\index.html fehlt).'
     }
     # Eigene Daten nie überschreiben (falls ein Paket so etwas doch enthält)
-    $keep = @('config.json', 'plugins', 'icons', 'bulldeck-data', 'adb', 'dotnet', 'portable.txt')
+    $keep = @('config.json', 'plugins', 'icons', 'bulldeck-data', 'dotnet', 'portable.txt')
     foreach ($item in Get-ChildItem -LiteralPath $unpack -Force) {
         if ($keep -contains $item.Name) { continue }
         Copy-Item -LiteralPath $item.FullName -Destination $AppDir -Recurse -Force
@@ -190,25 +188,7 @@ try {
         Say 'Plugins sind geladen.'
     }
 
-    # ------------------------------------------------------------ 5. ADB (Tablets am USB-Kabel)
-    $adbDir = Join-Path $AppDir 'adb'
-    if ($Adb -and -not (Test-Path (Join-Path $adbDir 'adb.exe'))) {
-        try {
-            Say 'Lade ADB von Google (für Tablets am USB-Kabel) ...'
-            $pt = Join-Path $Temp 'platform-tools.zip'
-            Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $pt -UseBasicParsing
-            $ptDir = Join-Path $Temp 'pt'
-            Expand-Archive -LiteralPath $pt -DestinationPath $ptDir -Force
-            New-Item -ItemType Directory -Force -Path $adbDir | Out-Null
-            foreach ($f in 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt') {
-                Copy-Item (Join-Path $ptDir ('platform-tools\' + $f)) $adbDir -Force
-            }
-            Say 'ADB ist geladen.'
-        }
-        catch { Note "ADB konnte nicht geladen werden: $($_.Exception.Message). Tablets gehen dann nur über Bluetooth." }
-    }
-
-    # ------------------------------------------------------------ 6. fifine-Software beenden
+    # ------------------------------------------------------------ 5. fifine-Software beenden
     # Die Original-Software „fifine Control Deck“ darf nicht gleichzeitig laufen (sie überschreibt die Tastenbilder)
     $fifine = Get-Process | Where-Object { $_.ProcessName -like 'fifine*' }
     if ($fifine) { Say 'Beende „fifine Control Deck“ ...'; $fifine | Stop-Process -Force -ErrorAction SilentlyContinue }

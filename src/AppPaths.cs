@@ -2,7 +2,7 @@ namespace BullDeck;
 
 /// <summary>
 /// Wo BullDeck seine Dateien hat.
-///   Programmordner (<see cref="AppDir"/>): BullDeckHost.exe, BullDeck.exe, gui\, mitgelieferte Plugins, adb\, dotnet\.
+///   Programmordner (<see cref="AppDir"/>): BullDeckHost.exe, BullDeck.exe, gui\, mitgelieferte Plugins, dotnet\.
 ///   Datenordner (<see cref="DataRoot"/>): config.json, plugins\ (importiert), icons\, bulldeck-data\ (Protokolle, Cache, Einstellungen).
 /// Liegt neben BullDeckHost.exe eine config.json (oder eine Datei „portable.txt“), ist das der Datenordner
 /// („portabel“, z. B. bin\ beim Entwickeln oder eine Installation mit BullDeck-installieren.bat).

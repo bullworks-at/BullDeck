@@ -15,7 +15,7 @@ Eigene Windows-Software für das Makro-Deck **fifine AmpliGame D6** (15 Tasten, 
 | `BullDeck.exe` | die Oberfläche (eigenes App-Fenster); startet `BullDeckHost.exe` bei Bedarf selbst |
 | `BullDeckHost.exe` | läuft im Hintergrund: steuert die Decks, lädt die Plugins, stellt die Schnittstelle für die Oberfläche bereit |
 
-**Ein Hardware-Deck ist nicht nötig:** BullDeck funktioniert auch mit einem alten Android-Gerät (Handy oder Tablet ab Android 9) als Tastenfeld – per USB oder Bluetooth, mit der App [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet). Außerdem kann ein virtuelles Deck als Fenster unter Windows angezeigt werden (frei schwebend oder am Bildschirmrand angedockt). Hardware-Deck, Android-Geräte und virtuelle Decks lassen sich beliebig kombinieren.
+**Ein Hardware-Deck ist nicht nötig:** BullDeck funktioniert auch mit einem alten Android-Gerät (Handy oder Tablet ab Android 9) als Tastenfeld – per Bluetooth, mit der App [BullDeck-tablet](https://github.com/bullworks-at/BullDeck-tablet). Außerdem kann ein virtuelles Deck als Fenster unter Windows angezeigt werden (frei schwebend oder am Bildschirmrand angedockt). Hardware-Deck, Android-Geräte und virtuelle Decks lassen sich beliebig kombinieren.
 
 **Getestet mit:** fifine-Deck (AmpliGame D6), Android 9 und Android 17 sowie Windows 11.
 
@@ -28,14 +28,14 @@ Das Setup (Link ganz oben; die Datei hängt an jedem Release, der Link führt im
 1. Es lädt `BullDeck-win-x64.zip` aus dem neuesten Release (mit Fortschrittsbalken) und entpackt es nach `%LocalAppData%\Programs\BullDeck`.
 2. Fehlt die .NET-10-Laufzeit, lädt es sie von Microsoft in den Unterordner `dotnet` des Programmordners – ohne Admin-Rechte, nur für BullDeck und seine Plugins. Ein schon installiertes .NET 10 wird verwendet.
 3. **Plugins auswählen:** Das Setup fragt GitHub, welche Plugins es gibt – alle öffentlichen Repositorys `BullDeck-…` von bullworks-at mit einem Release, das ein Plugin-Paket enthält – und zeigt sie als Liste mit Häkchen (Name, Beschreibung, Version). Alle sind vorausgewählt; was du nicht willst, wählst du ab. Die ausgewählten landen in der neuesten Version in `%LocalAppData%\BullDeck\plugins`. Ein neues Plugin-Repository erscheint so automatisch in der Liste, ohne dass das Setup geändert werden muss. Bereits installierte, nicht ausgewählte Plugins bleiben unverändert.
-4. Auf Wunsch: Autostart mit Windows (im Hintergrund), Desktop-Verknüpfung, ADB für Tablets am USB-Kabel.
+4. Auf Wunsch: Autostart mit Windows (im Hintergrund), Desktop-Verknüpfung.
 5. Es legt einen Eintrag im Startmenü und unter *Einstellungen → Apps → Installierte Apps* an, beendet die fifine-Software, falls sie läuft, und startet BullDeck.
 
 **Wo liegt was?**
 
 | Ordner | Inhalt |
 |---|---|
-| `%LocalAppData%\Programs\BullDeck` | Programm: `BullDeck.exe`, `BullDeckHost.exe`, `gui\`, ggf. `dotnet\` und `adb\` |
+| `%LocalAppData%\Programs\BullDeck` | Programm: `BullDeck.exe`, `BullDeckHost.exe`, `gui\`, ggf. `dotnet\` |
 | `%LocalAppData%\BullDeck` | Deine Daten: `config.json`, `plugins\` (importierte Plugins), `icons\`, `bulldeck-data\` (Protokolle, Plugin-Einstellungen, Cache), `setup.log` |
 
 **Aktualisieren:** über den Update-Knopf in der Oberfläche oder einfach das Setup nochmal ausführen (bringt auch die Plugins auf den neuesten Stand). Einstellungen bleiben dabei erhalten.
@@ -99,7 +99,7 @@ Die fifine-App muss beendet sein, sonst ist das Deck belegt. Ist es nicht angest
 - **Fenster:** Die Trennlinie zwischen Deck und Einstellungen lässt sich mit der Maus verschieben (Doppelklick setzt sie zurück). BullDeck merkt sich diese Breite sowie Größe und Position des Fensters und öffnet es beim nächsten Mal wieder so.
 - **Tasten und Untermenüs kopieren:** Rechtsklick auf eine Taste → *Kopieren*, dann Rechtsklick auf eine andere Taste (auch in einem anderen Deck) → *Einfügen*. Öffnet die Taste ein Untermenü, wird es samt allen Untermenüs darin mitkopiert; die Kopie ist unabhängig vom Original. Die Oberfläche prüft dabei, ob das Raster auf den Bildschirm passt, auf dem sie gerade ist (beim Tablet vorläufig 1280 × 800). Werden Spalten oder Zeilen weniger, bleiben die Tasten außerhalb gespeichert und erscheinen wieder, wenn das Raster wächst. Das fifine-Deck bleibt fest bei 3 × 5.
 - **Virtuelle Decks am Bildschirm:** Jedes virtuelle Deck ist ein eigenes Fenster ohne Rahmen. Ein Klick auf eine Taste lässt das aktive Programm aktiv (Tastenkürzel landen also dort). Gedrückt halten funktioniert wie am Gerät. Verschieben am Griffbalken; beim Loslassen dockt das Deck am nächsten Bildschirmrand an (links, rechts, oben oder unten), mit gedrückter Umschalttaste bleibt es frei stehen. Unter „Deck …“: *Fenster anzeigen*, *Immer sichtbar* (sonst klappt es am Rand zu einem schmalen Streifen ein und öffnet sich, wenn die Maus dorthin fährt) und *Platz am Bildschirmrand reservieren* (wie bei der Taskleiste). Position und Bildschirm werden gespeichert. Die Hintergrundfarbe des Fensters (Rand, Abstände, Ecken der Tasten) ist im Deck-Dialog unter „Buttonrahmen anzeigen“ einstellbar, Standard schwarz. Direkt unter „Buttonrahmen anzeigen“ stehen außerdem die Rahmenfarbe (Standard dunkelgrau) und die Buttonfarbe (Hintergrund aller Tasten ohne eigene Farbe, auch der leeren; Standard schwarz), beide für alle Deck-Arten.
-- **Tablets als Deck:** Ein Android-Tablet (ab Android 9) mit der BullDeck-App wird zum Deck. Verbindung per **USB-Kabel** (am Tablet einmal USB-Debugging einschalten und den PC bestätigen; BullDeck richtet die Verbindung über ADB selbst ein) oder **Bluetooth** (Tablet mit dem PC koppeln). Sind beide verbunden, gilt USB. **Ein neues Tablet muss zuerst zugelassen werden:** BullDeck fragt dann über dem Deck „Zulassen / Ablehnen“, die App zeigt „Freigabe nötig“; vorher kann es keine Tasten auslösen. Unter „Deck …“ siehst du die zugelassenen Tablets und kannst eine Zulassung wieder entfernen. Bluetooth nimmt nur gekoppelte, authentifizierte und verschlüsselte Verbindungen an. Ein Tablet-Deck hat höchstens 400 Tasten. Unter „Deck …“ wählst du, welches Tablet zu welchem Tablet-Deck gehört; gibt es nur ein Tablet-Deck ohne Tablet, ordnet BullDeck ein neues Tablet automatisch zu. Die Größe der Tasten richtet sich nach dem Bildschirm des Tablets. ADB legen das Setup bzw. `BullDeck-installieren.bat` (auf Wunsch) und `build.bat` in den Ordner `adb` neben dem Programm; ein installiertes Android SDK geht auch. Unter „Deck …“ legst du auch die **Ausrichtung** fest (Querformat, Hochformat oder in der App einstellen); das Tablet dreht sich dann nicht mehr mit, nur auf den Kopf (180°) dreht die Anzeige mit.
+- **Tablets als Deck:** Ein Android-Tablet (ab Android 9) mit der BullDeck-App wird zum Deck. Verbindung per **Bluetooth** (Tablet mit dem PC koppeln, in der App den PC wählen). **Ein neues Tablet muss zuerst zugelassen werden:** BullDeck fragt dann über dem Deck „Zulassen / Ablehnen“, die App zeigt „Freigabe nötig“; vorher kann es keine Tasten auslösen. Unter „Deck …“ siehst du die zugelassenen Tablets und kannst eine Zulassung wieder entfernen. Bluetooth nimmt nur gekoppelte, authentifizierte und verschlüsselte Verbindungen an. Ein Tablet-Deck hat höchstens 400 Tasten. Unter „Deck …“ wählst du, welches Tablet zu welchem Tablet-Deck gehört; gibt es nur ein Tablet-Deck ohne Tablet, ordnet BullDeck ein neues Tablet automatisch zu. Die Größe der Tasten richtet sich nach dem Bildschirm des Tablets. Unter „Deck …“ legst du auch die **Ausrichtung** fest (Querformat, Hochformat oder in der App einstellen); das Tablet dreht sich dann nicht mehr mit, nur auf den Kopf (180°) dreht die Anzeige mit.
 
 Alles wird sofort in der `config.json` im Datenordner gespeichert (siehe [Wo liegt was?](#installieren-ohne-selbst-zu-bauen); beim Entwickeln `bin\config.json`). Änderungen von Hand in der Datei übernimmt BullDeck ebenfalls sofort.
 
@@ -235,7 +235,7 @@ Die einzigen Verbindungen ins Internet:
 - **Update-Prüfung bei GitHub:** beim Start höchstens einmal pro Woche (oder über „Alles auf Updates prüfen“) fragt BullDeck die öffentliche Release-Liste von BullDeck und den Plugins ab. Heruntergeladen wird nur, wenn du auf „Aktualisieren“ bzw. „Update“ klickst.
 - **Setup:** lädt BullDeck und die gewählten Plugins von GitHub und bei Bedarf .NET von Microsoft.
 
-Tablets sind nur über USB bzw. Bluetooth mit deinem PC verbunden. Plugins anderer Hersteller können eigene Verbindungen aufbauen – das liegt nicht in der Hand von BullDeck.
+Tablets sind nur über Bluetooth mit deinem PC verbunden. Plugins anderer Hersteller können eigene Verbindungen aufbauen – das liegt nicht in der Hand von BullDeck.
 
 ## Lizenz und Hinweise
 

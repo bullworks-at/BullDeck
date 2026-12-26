@@ -101,9 +101,9 @@ try {
     $unpack = Join-Path $Temp 'app'
     Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    # Eigene Daten nie überschreiben: config.json, Sicherungen, plugins, icons, bulldeck-data, adb.
+    # Eigene Daten nie überschreiben: config.json, Sicherungen, plugins, icons, bulldeck-data.
     # Falls ein Paket so etwas doch enthält, wird es übersprungen.
-    $keep = @('config.json', 'plugins', 'icons', 'bulldeck-data', 'adb')
+    $keep = @('config.json', 'plugins', 'icons', 'bulldeck-data')
     $cfg = Join-Path $Dir 'config.json'
     if (Test-Path $cfg) {
         Copy-Item $cfg (Join-Path $Dir ('config-sicherung-vor-update-' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '.json'))
@@ -152,24 +152,6 @@ try {
             }
             catch { Warn "  $($r.name): $($_.Exception.Message)" }
         }
-    }
-
-    # ---------------------------------------------------------------- ADB (Tablets am USB-Kabel)
-    $adbDir = Join-Path $Dir 'adb'
-    Info ''
-    if (-not (Test-Path (Join-Path $adbDir 'adb.exe')) -and (Ask 'Android-Tablets per USB-Kabel als Deck nutzen? Dafür wird ADB von Google geladen')) {
-        try {
-            $pt = Join-Path $Temp 'platform-tools.zip'
-            Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $pt -UseBasicParsing
-            $ptDir = Join-Path $Temp 'pt'
-            Expand-Archive -LiteralPath $pt -DestinationPath $ptDir -Force
-            New-Item -ItemType Directory -Force -Path $adbDir | Out-Null
-            foreach ($f in 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt') {
-                Copy-Item (Join-Path $ptDir ('platform-tools\' + $f)) $adbDir -Force
-            }
-            Ok 'ADB geladen.'
-        }
-        catch { Warn "ADB konnte nicht geladen werden: $($_.Exception.Message). Tablets gehen dann nur über Bluetooth." }
     }
 
     # ---------------------------------------------------------------- .NET

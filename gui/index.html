@@ -664,7 +664,7 @@ function renderHeader() {
     ? (S.deck.connected ? "" : "Das Deck ist nicht verbunden. Ist es angesteckt und die Hersteller-App beendet? Du kannst trotzdem alles einrichten.")
     : S.deck.type === "tablet"
       ? (S.deck.connected ? "" : S.deck.tablet
-          ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per USB oder Bluetooth verbinden.${S.adbStatus ? " " + S.adbStatus + "." : ""}${S.btStatus ? " " + S.btStatus + "." : ""}`
+          ? `Tablet „${S.deck.tablet.name}“ ist nicht verbunden. App starten und per Bluetooth verbinden.${S.btStatus ? " " + S.btStatus + "." : ""}`
           : "Diesem Deck ist noch kein Tablet zugeordnet. Unter „Deck …“ zuordnen (die BullDeck-App muss verbunden sein).")
       : S.deck.connected ? "" : "Virtuelles Deck: Das Fenster ist ausgeblendet. Unter „Deck …“ kannst du es anzeigen.";
   off.classList.toggle("info", !fifine);
@@ -801,7 +801,7 @@ function renderTabletAsk() {
   const box = $("#tabletAsk"), list = S.pendingTablets || [];
   box.hidden = !list.length;
   box.replaceChildren(...list.map(t => h("div", {},
-    h("p", {}, `Neues Tablet „${t.name}“ (${t.via === "usb" ? "USB" : "Bluetooth"}) möchte sich mit BullDeck verbinden. Nur zulassen, wenn es dein Tablet ist.`),
+    h("p", {}, `Neues Tablet „${t.name}“ (Bluetooth) möchte sich mit BullDeck verbinden. Nur zulassen, wenn es dein Tablet ist.`),
     h("button", { class: "btn primary", type: "button", onclick: () => tabletApprove(t.id, true) }, "Zulassen"),
     h("button", { class: "btn", type: "button", onclick: () => tabletApprove(t.id, false) }, "Ablehnen"))));
 }
@@ -1380,10 +1380,9 @@ function fillTablets(d) {
   if (cur && !list.some(t => t.id === cur)) list.push({ id: cur, name: d.tablet.name, offline: true });
   $("#dTablet").replaceChildren(h("option", { value: "" }, "– keines –"),
     ...list.map(t => h("option", { value: t.id, selected: t.id === cur },
-      `${t.name}${t.offline ? " (nicht verbunden)" : ` (${t.via === "usb" ? "USB" : "Bluetooth"}${t.assigned && t.id !== cur ? ", schon zugeordnet" : ""})`}`)));
+      `${t.name}${t.offline ? " (nicht verbunden)" : `${t.assigned && t.id !== cur ? " (schon zugeordnet)" : ""}`}`)));
   $("#dTabletNote").textContent = S.tablets.length ? "Ein Tablet erscheint hier, sobald die BullDeck-App darauf läuft und verbunden ist."
-    : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per USB-Kabel (USB-Debugging an) oder Bluetooth (mit dem PC gekoppelt) verbinden.";
-  if (S.adbStatus) $("#dTabletNote").textContent += " " + S.adbStatus + ".";
+    : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per Bluetooth verbinden (Tablet mit dem PC koppeln, in der App den PC wählen).";
   if (S.btStatus) $("#dTabletNote").textContent += " " + S.btStatus + ".";
   const ap = S.approvedTablets || [];
   $("#dApproved").replaceChildren(...(ap.length ? [h("li", {}, h("span", {}, "Zugelassene Tablets:"))] : []),

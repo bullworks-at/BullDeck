@@ -1,9 +1,9 @@
 ﻿; BullDeck-Setup.exe – Web-Installer für BullDeck (Inno Setup 6.3 oder neuer).
 ;
 ; Das Setup enthält das Programm nicht selbst: Es lädt beim Ausführen die neueste Version von GitHub
-; (Release-Datei BullDeck-win-x64.zip von bullworks-at/bulldeck), die ausgewählten BullDeck-Plugins, auf Wunsch ADB,
+; (Release-Datei BullDeck-win-x64.zip von bullworks-at/bulldeck), die ausgewählten BullDeck-Plugins
 ; und bei Bedarf eine eigene .NET-10-Laufzeit. Alles ohne Admin-Rechte:
-;   Programm:  %LocalAppData%\Programs\BullDeck   (BullDeck.exe, BullDeckHost.exe, gui\, dotnet\, adb\)
+;   Programm:  %LocalAppData%\Programs\BullDeck   (BullDeck.exe, BullDeckHost.exe, gui\, dotnet\)
 ;   Daten:     %LocalAppData%\BullDeck            (config.json, plugins\, icons\, bulldeck-data\)
 ; Ein erneuter Start des Setups aktualisiert BullDeck und die Plugins; Einstellungen bleiben erhalten.
 ;
@@ -62,8 +62,6 @@ de.PluginsLoading=Suche Plugins auf GitHub …
 en.PluginsLoading=Looking for plugins on GitHub …
 de.PluginsNone=Die Plugins konnten nicht von GitHub abgefragt werden:%n%1%n%nBullDeck wird trotzdem installiert; Plugins kannst du später nachinstallieren (Setup nochmal ausführen oder in BullDeck importieren).
 en.PluginsNone=The plugin list could not be fetched from GitHub:%n%1%n%nBullDeck will be installed anyway; you can add plugins later (run the setup again or import them in BullDeck).
-de.TaskAdb=Android-Tablets per USB-Kabel als Deck nutzen (lädt ADB von Google)
-en.TaskAdb=Use Android tablets as a deck over USB (downloads ADB from Google)
 de.TaskAutostart=BullDeck mit Windows starten (im Hintergrund)
 en.TaskAutostart=Start BullDeck with Windows (in the background)
 de.GroupExtras=Zusätzlich:
@@ -87,7 +85,6 @@ en.RunBullDeck=Start BullDeck
 
 [Tasks]
 Name: "autostart";   Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:GroupExtras}"
-Name: "adb";         Description: "{cm:TaskAdb}"; GroupDescription: "{cm:GroupExtras}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
@@ -287,7 +284,6 @@ begin
             ' -Status ' + Quote(StatusFile) + ' -Log ' + Quote(LogFile) + ' -Done ' + Quote(DoneFile);
   PluginFile := SelectedPluginsFile;
   if PluginFile <> '' then Params := Params + ' -PluginList ' + Quote(PluginFile);
-  if WizardIsTaskSelected('adb') then Params := Params + ' -Adb';
 
   if not Exec('powershell.exe', Params, '', SW_HIDE, ewNoWait, ResultCode) then
   begin
@@ -341,7 +337,7 @@ begin
   end;
   if not Result then Exit;
 
-  { 2. Entpacken, .NET, Plugins, ADB }
+  { 2. Entpacken, .NET, Plugins }
   SetupPage.Show;
   try
     Err := RunHelper;

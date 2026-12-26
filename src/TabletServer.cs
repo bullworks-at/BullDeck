@@ -10,10 +10,10 @@ using System.Text.Json.Nodes;
 namespace BullDeck;
 
 /// <summary>
-/// Verbindung zu den Tablet-Apps. Protokoll für USB und Bluetooth gleich: eine JSON-Nachricht pro Zeile (UTF-8, \n).
+/// Verbindung zu den Tablet-Apps über Bluetooth: eine JSON-Nachricht pro Zeile (UTF-8, \n).
 ///
 /// App → BullDeck:
-///   {"t":"hello","v":1,"id":"…","name":"…","w":1920,"h":1200,"via":"usb"|"bt","cache":["hash",…]}
+///   {"t":"hello","v":1,"id":"…","name":"…","w":1920,"h":1200,"via":"bt","cache":["hash",…]}
 ///   {"t":"key","pos":3,"down":true}            Taste gedrückt / losgelassen (pos ab 1, zeilenweise)
 ///   {"t":"need","hash":"…"}                    Bild fehlt im Speicher der App
 ///   {"t":"ping"}
@@ -24,20 +24,18 @@ namespace BullDeck;
 /// BullDeck → App:
 ///   {"t":"deck","assigned":true,"name":"…","rows":3,"cols":5,"keyPx":180,"orientation":"landscape"}   Raster (bzw. assigned:false = nicht zugeordnet);
 ///                                       orientation: "landscape" | "portrait" | "" (= in der App eingestellt)
-///   {"t":"standby","reason":"…"}               Verbindung bleibt, aber eine andere (USB) ist aktiv
+///   {"t":"standby","reason":"…"}               Verbindung bleibt, aber eine neuere Verbindung desselben Tablets ist aktiv
 ///   {"t":"key","pos":3,"hash":"…"}             Taste zeigt das Bild mit diesem Hash (aus dem Speicher der App)
 ///   {"t":"img","hash":"…","data":"&lt;JPEG base64&gt;"}
 ///   {"t":"pong"}
 ///   {"t":"launch","pkg":"…"}                    App auf dem Tablet starten
 ///   {"t":"appicon","pkg":"…"}                   Symbol einer App anfordern
 ///
-/// USB: BullDeck richtet mit ADB „adb reverse tcp:28197 tcp:28197“ ein; die App verbindet sich mit 127.0.0.1:28197.
 /// Bluetooth: BullDeck bietet einen RFCOMM-Dienst mit <see cref="ServiceUuid"/> an; das Tablet muss mit dem PC gekoppelt sein.
-/// Ist ein Tablet über USB und Bluetooth verbunden, gilt USB; Bluetooth bleibt in Bereitschaft.
+/// (Die frühere USB-Verbindung über ADB ist entfernt.)
 /// </summary>
 public sealed class TabletServer : IDisposable
 {
-    public const int Port = 28197;
     public static readonly Guid ServiceUuid = new("b0dd0eca-7a3f-4c2e-9b5d-1e6f0a8b2c4d");
     const int Gap = 8;
 
@@ -52,7 +50,7 @@ public sealed class TabletServer : IDisposable
     /// <summary>Alle Tasten eines Decks neu schicken.</summary>
     public Action<string>? NeedDeck;
     /// <summary>
-    /// Ist dieses Tablet zugelassen? (Kennung, Weg „usb“/„bt“, Gegenstelle = Bluetooth-Adresse bzw. leer).
+    /// Ist dieses Tablet zugelassen? (Kennung, Weg „bt“, Gegenstelle = Bluetooth-Adresse).
     /// Nicht zugelassene Tablets dürfen nichts auslösen, bis sie in der Oberfläche zugelassen werden.
     /// </summary>
     public Func<string, string, string, bool>? IsApproved;
@@ -73,54 +71,22 @@ public sealed class TabletServer : IDisposable
     readonly int _deviceImageSize;
     readonly List<Conn> _conns = [];
     readonly CancellationTokenSource _stop = new();
-    TcpListener? _tcp;
     Socket? _bt;
-    readonly AdbBridge _adb;
 
-    public TabletServer(string baseDir, int deviceImageSize, string appDir)
+    public TabletServer(string baseDir, int deviceImageSize)
     {
         _baseDir = baseDir;
         _deviceImageSize = deviceImageSize;
-        _adb = new AdbBridge(appDir, Port);
     }
-
-    /// <summary>Status von ADB für die Oberfläche (z. B. „Tablet: USB-Debugging bestätigen“).</summary>
-    public string AdbStatus => _adb.Status;
 
     /// <summary>Status des Bluetooth-Dienstes für die Oberfläche (z. B. „Bluetooth bereit (Kanal 4)“).</summary>
     public string BtStatus { get; private set; } = "";
 
     public void Start()
     {
-        try
-        {
-            _tcp = new TcpListener(IPAddress.Loopback, Port);
-            _tcp.Start();
-            _ = AcceptTcp(_tcp);
-            Log.Info($"Tablets: warte auf Verbindungen (USB über ADB, Port {Port})");
-        }
-        catch (Exception e) { Log.Warn($"Tablets: Port {Port} nicht verfügbar ({e.Message})"); }
-        _adb.Start(_stop.Token);
         if (OperatingSystem.IsWindows())
         {
             _ = BluetoothLoop();
-        }
-    }
-
-    async Task AcceptTcp(TcpListener l)
-    {
-        while (!_stop.IsCancellationRequested)
-        {
-            try
-            {
-                var c = await l.AcceptTcpClientAsync(_stop.Token);
-                // USB-Verbindungen kommen über den ADB-Dienst des eigenen Benutzers – andere Benutzer ablehnen
-                if (!LocalPeer.IsOwnUser(c, "Tablets")) { c.Close(); continue; }
-                c.NoDelay = true;
-                StartConn(c.GetStream(), "usb", c, "");
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception e) { Log.Debug("Tablets: " + e.Message); await Task.Delay(500); }
         }
     }
 
@@ -218,12 +184,12 @@ public sealed class TabletServer : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Verbundene, zugelassene Tablets (eines je Kennung; USB vor Bluetooth).</summary>
+    /// <summary>Verbundene, zugelassene Tablets (eines je Kennung; die neueste Verbindung).</summary>
     public List<(string id, string name, string via, int w, int h, bool assigned)> Tablets()
     {
         lock (_conns)
             return _conns.Where(c => c.Id != null && c.Approved).GroupBy(c => c.Id!)
-                .Select(g => g.OrderBy(c => c.Via == "usb" ? 0 : 1).First())
+                .Select(g => g.Last())
                 .Select(c => (c.Id!, c.Name, c.Via, c.W, c.H, c.DeckId != null)).ToList();
     }
 
@@ -300,7 +266,8 @@ public sealed class TabletServer : IDisposable
         foreach (var g in all.GroupBy(c => c.Id!))
         {
             var deck = DeckFor?.Invoke(g.Key);
-            var active = g.OrderBy(c => c.Via == "usb" ? 0 : 1).First();
+            // Mehrere Verbindungen desselben Tablets (z. B. beim Neuverbinden): die neueste gilt
+            var active = g.Last();
             foreach (var c in g)
             {
                 bool isActive = c == active;
@@ -312,7 +279,7 @@ public sealed class TabletServer : IDisposable
                 if (before == (c.DeckId, c.Rows, c.Cols, c.Active, c.Orientation) && c.Welcomed) continue;
                 c.Welcomed = true;
                 c.ResetImages();
-                if (!isActive) c.Send(new JsonObject { ["t"] = "standby", ["reason"] = "Über USB verbunden" });
+                if (!isActive) c.Send(new JsonObject { ["t"] = "standby", ["reason"] = "Neuere Verbindung aktiv" });
                 else if (deck is { } d)
                 {
                     c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = true, ["name"] = d.name, ["rows"] = d.rows, ["cols"] = d.cols, ["keyPx"] = c.KeyPx, ["orientation"] = d.orientation });
@@ -365,7 +332,6 @@ public sealed class TabletServer : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        try { _tcp?.Stop(); } catch { }
         try { _bt?.Dispose(); } catch { }
         Bluetooth.Unregister();
         List<Conn> all;
@@ -379,7 +345,7 @@ public sealed class TabletServer : IDisposable
     {
         public readonly string Via = via;
         public string? Id;
-        /// <summary>Bluetooth-Adresse der Gegenstelle (leer bei USB).</summary>
+        /// <summary>Bluetooth-Adresse der Gegenstelle.</summary>
         public string Peer = "";
         /// <summary>In BullDeck zugelassen? Sonst wird außer „hello“ und „ping“ nichts angenommen.</summary>
         public volatile bool Approved;
@@ -560,81 +526,6 @@ public sealed class TabletServer : IDisposable
             try { owner.Dispose(); } catch { }
             server.Closed(this);
         }
-    }
-}
-
-/// <summary>
-/// ADB für Tablets am USB-Kabel: sucht alle paar Sekunden nach angeschlossenen Geräten und richtet
-/// „adb reverse“ ein, damit die App über 127.0.0.1 mit BullDeck spricht.
-/// ADB wird zuerst neben BullDeck gesucht (adb\adb.exe), dann im Android SDK und im PATH.
-/// </summary>
-sealed class AdbBridge(string appDir, int port)
-{
-    readonly HashSet<string> _done = [];
-    string? _adb;
-    public string Status { get; private set; } = "";
-
-    public void Start(CancellationToken stop)
-    {
-        _adb = Find();
-        if (_adb == null) { Status = "ADB nicht gefunden – Tablets nur über Bluetooth"; Log.Info("Tablets: " + Status); return; }
-        Log.Info($"Tablets: ADB gefunden ({_adb})");
-        _ = Task.Run(async () =>
-        {
-            while (!stop.IsCancellationRequested)
-            {
-                try { Poll(); } catch (Exception e) { Log.Debug("ADB: " + e.Message); }
-                try { await Task.Delay(4000, stop); } catch (OperationCanceledException) { return; }
-            }
-        });
-    }
-
-    string? Find()
-    {
-        var exe = OperatingSystem.IsWindows() ? "adb.exe" : "adb";
-        var candidates = new List<string> { Path.Combine(appDir, "adb", exe) };
-        var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        if (local != null) candidates.Add(Path.Combine(local, "Android", "Sdk", "platform-tools", exe));
-        if (Environment.GetEnvironmentVariable("ANDROID_HOME") is { } ah) candidates.Add(Path.Combine(ah, "platform-tools", exe));
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            if (dir.Length > 0) candidates.Add(Path.Combine(dir.Trim(), exe));
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
-    void Poll()
-    {
-        var (ok, output) = Run("devices");
-        if (!ok) return;
-        var present = new HashSet<string>();
-        var states = new List<string>();
-        foreach (var line in output.Split('\n').Skip(1))
-        {
-            var p = line.Trim().Split('\t', StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length < 2) continue;
-            present.Add(p[0]);
-            if (p[1] == "unauthorized") states.Add("Tablet am USB: bitte am Tablet „USB-Debugging zulassen“ bestätigen");
-            else if (p[1] == "device" && !_done.Contains(p[0]))
-            {
-                var (rok, rout) = Run($"-s {p[0]} reverse tcp:{port} tcp:{port}");
-                if (rok) { _done.Add(p[0]); Log.Info($"Tablets: USB-Verbindung für {p[0]} eingerichtet"); }
-                else Log.Debug($"ADB reverse {p[0]}: {rout.Trim()}");
-            }
-        }
-        _done.IntersectWith(present);
-        Status = states.FirstOrDefault() ?? "";
-    }
-
-    (bool ok, string output) Run(string args)
-    {
-        var psi = new ProcessStartInfo(_adb!, args)
-        {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-        };
-        using var p = Process.Start(psi)!;
-        var o = p.StandardOutput.ReadToEndAsync();
-        var e = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(8000)) { try { p.Kill(); } catch { } return (false, ""); }
-        return (p.ExitCode == 0, o.Result + e.Result);
     }
 }
 
