@@ -321,7 +321,6 @@ public sealed partial class DeckApp
             {
                 ["id"] = (string?)o["id"], ["name"] = (string?)o["name"], ["bt"] = !string.IsNullOrEmpty((string?)o["bt"]),
             }).ToArray()),
-            ["adbStatus"] = Tablets?.AdbStatus ?? "",
             ["androidApps"] = new JsonArray((def.Type == DeckDef.Tablet ? Tablets?.AppsOf(def.Id) ?? [] : [])
                 .Select(a => (JsonNode)new JsonObject { ["pkg"] = a.pkg, ["name"] = a.name }).ToArray()),
             ["btStatus"] = Tablets?.BtStatus ?? "",
