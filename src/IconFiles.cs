@@ -12,7 +12,24 @@ namespace BullDeck;
 public static class IconFiles
 {
     /// <summary>Dateiendungen, die als Tasten-Icon gewählt werden können.</summary>
-    public static readonly string[] Extensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg"];
+    public static readonly string[] Extensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".xml"];
+
+    /// <summary>
+    /// Android-Vektorgrafik (.xml) als SVG-Datei daneben ablegen (gleicher Name, „.svg“, nicht überschreiben).
+    /// Rückgabe: Pfad der SVG-Datei oder null, wenn die XML-Datei keine Vektorgrafik ist.
+    /// </summary>
+    public static string? XmlToSvgFile(string xmlPath, byte[]? content = null)
+    {
+        var text = content != null ? Encoding.UTF8.GetString(content) : File.ReadAllText(xmlPath);
+        if (VectorDrawable.ToSvg(text) is not { } svg) return null;
+        var dir = Path.GetDirectoryName(xmlPath)!;
+        var baseName = Path.GetFileNameWithoutExtension(xmlPath);
+        var target = Path.Combine(dir, baseName + ".svg");
+        for (int i = 2; File.Exists(target); i++) target = Path.Combine(dir, $"{baseName} {i}.svg");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(target, svg);
+        return target;
+    }
 
     /// <summary>PNG-Datei für ein .ico (aus dem Cache oder neu erzeugt). null, wenn die Datei kein gültiges Icon ist.</summary>
     public static string? IcoAsPng(string icoPath, string cacheDir)

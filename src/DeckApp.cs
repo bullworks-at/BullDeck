@@ -119,7 +119,7 @@ public sealed partial class DeckApp
             {
                 DeckView? v;
                 lock (_sync) v = View(id);
-                if (v != null) Press(v, pos, down: down, up: !down);
+                if (v != null) PressFromDeck(v, pos, down);
             },
             Moved = (id, ws) =>
             {
@@ -190,11 +190,17 @@ public sealed partial class DeckApp
             {
                 DeckView? v;
                 lock (_sync) v = View(deckId);
-                if (v != null) Press(v, pos, down: down, up: !down);
+                if (v != null) PressFromDeck(v, pos, down);
             },
             NeedDeck = deckId =>
             {
-                lock (_sync) if (View(deckId) is { } v) RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true);
+                lock (_sync) if (View(deckId) is { } v) { SendLayout(v); RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true); }
+            },
+            Dictation = (deckId, state, text, err) => OnDictation(deckId, state, text, err),
+            Recorded = (deckId, points) =>
+            {
+                lock (_recording) { if (!_recording.ContainsKey(deckId)) return; _recording[deckId] = (_recording[deckId].page, points); }
+                NotifyGui(new JsonObject { ["event"] = "record", ["deck"] = deckId, ["count"] = points.Count });
             },
             // Akkustand geändert: nur die Akku-Tasten der aktuellen Seite neu zeichnen
             BatteryChanged = deckId =>
@@ -206,7 +212,7 @@ public sealed partial class DeckApp
                         if (keys.Count > 0) RenderKeys(v, keys, force: true);
                     }
             },
-            Changed = () => NotifyGui(new JsonObject { ["event"] = "tablets" }),
+            Changed = () => { NotifyGui(new JsonObject { ["event"] = "tablets" }); Task.Run(DictationAvailabilityChanged); },
         };
         Tablets.Start();
     }
@@ -437,6 +443,10 @@ public sealed partial class DeckApp
                 case "sendToPropertyInspector":
                     Plugins.SendToInspector(ctx, Event("sendToPropertyInspector", inst, payload?.DeepClone()));
                     break;
+                case "bulldeck.dictation":
+                    // BullDeck-Erweiterung: Diktat vom Tablet (OpenDeck/Stream Deck ignorieren dieses Ereignis)
+                    if (!fromInspector) { var i2 = inst; var p2 = payload?.DeepClone(); Task.Run(() => PluginDictation(i2, p2)); }
+                    break;
                 case "sendToPlugin":
                     Plugins.Send(inst.Action.Plugin, Event("sendToPlugin", inst, payload?.DeepClone()));
                     break;
@@ -558,17 +568,21 @@ public sealed partial class DeckApp
 
     JsonObject? WithFrame(DeckView v, int pos, JsonObject? look)
     {
-        var mode = (string?)Def(v).Node["frame"];
+        // Rahmen und Buttonfarbe je Menü (ohne eigene Angabe die des Decks)
+        var d = Def(v);
+        var mode = d.PageFrame(v.Page);
         bool frame = mode == "all" || (mode == "defined" && KeySpec(v, pos) != null);
-        // Buttonfarbe des Decks: Hintergrund für alle Tasten ohne eigene Hintergrundfarbe (auch leere)
-        var keyColor = (string?)Def(v).Node["keyColor"];
-        bool color = keyColor != null && look?["bg"] == null;
+        // Buttonfarbe: Hintergrund für alle Tasten ohne eigene Hintergrundfarbe (auch leere); schwarz = nichts zu tun
+        var keyColor = d.PageKeyColor(v.Page);
+        bool color = keyColor != DeckDef.DefaultKeyColor && look?["bg"] == null;
         if (!frame && !color) return look;
         var r = look == null ? new JsonObject() : (JsonObject)look.DeepClone();
         if (color) r["bg"] = keyColor;
         if (!frame) return r;
         r["frame"] = true;
-        if ((string?)Def(v).Node["frameColor"] is { } fc) r["frame_color"] = fc;
+        // Runde Tasten im erweiterten Game-Modus bekommen einen runden Rahmen
+        if (Def(v).Type == DeckDef.Tablet && Def(v).PadList(v.Page)?.Any(p => (int?)p?["pos"] == pos) == true) r["frame_round"] = true;
+        if (d.PageFrameColor(v.Page) is { } fc && fc != DeckDef.DefaultFrameColor) r["frame_color"] = fc;
         return r;
     }
 
@@ -602,6 +616,14 @@ public sealed partial class DeckApp
             var defState = inst.Action.States.Count > 0 ? inst.Action.States[0] : null;
             if ((UsableIcon((string?)raw["icon"]) ?? Materialize(ResolvePluginImage(inst.Action.Plugin, defState?.Image ?? inst.Action.Icon))) is { } di) r["icon"] = di;
             r["label"] = (string?)raw["label"] is { Length: > 0 } dl ? dl + "\n(aus)" : "aus";
+            return r;
+        }
+        if (NeedsDictation(inst) && Tablets?.CanDictate(DictationDeck(inst)) != true)
+        {
+            // Taste braucht das Diktat vom Tablet, das Tablet kann es nicht (oder keins verbunden): für alle Plugins gleich
+            r.Remove("title_overlay");
+            r["label"] = "nicht\nverfügbar";
+            r["fg"] = "#9AA0A8";
             return r;
         }
         if (inst.Flash != null && Environment.TickCount64 < inst.FlashUntil)
@@ -650,8 +672,17 @@ public sealed partial class DeckApp
         {
             foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
             {
-                if (!IconFiles.Extensions.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
+                var fext = Path.GetExtension(f).ToLowerInvariant();
+                if (!IconFiles.Extensions.Contains(fext)) continue;
                 var target = Path.Combine(dst, Path.GetRelativePath(src, f));
+                if (fext == ".xml")
+                {
+                    // Android-Vektorgrafik des Plugins: als SVG ablegen, damit man sie bei „Icon wählen“ sieht
+                    var svgT = Path.ChangeExtension(target, ".svg");
+                    if (File.Exists(svgT) && File.GetLastWriteTimeUtc(svgT) >= File.GetLastWriteTimeUtc(f)) continue;
+                    if (VectorDrawable.ToSvg(File.ReadAllText(f)) is { } vs) { Directory.CreateDirectory(Path.GetDirectoryName(svgT)!); File.WriteAllText(svgT, vs); n++; }
+                    continue;
+                }
                 if (File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(f)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(f, target, true);
@@ -671,6 +702,12 @@ public sealed partial class DeckApp
         var path = Path.IsPathRooted(icon) ? icon : Path.Combine(_baseDir, icon);
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext == ".ico") return IconFiles.IcoAsPng(path, _cacheDir);
+        if (ext == ".xml")
+        {
+            // Android-Vektorgrafik (z. B. aus icons\<Plugin> oder von Hand in config.json eingetragen)
+            try { return VectorDrawable.ToSvg(File.ReadAllText(path)) is { } vsvg ? Materialize(SvgRef(vsvg)) : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn($"Icon nicht lesbar: {path}"); return null; }
+        }
         if (ext == ".svg")
         {
             try { return Materialize(SvgRef(File.ReadAllText(path))); }
@@ -739,12 +776,127 @@ public sealed partial class DeckApp
         foreach (var v in _views.Values) RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force);
     }
 
+    /// <summary>Laufende Aufnahmen der Fingerpositionen je Tablet-Deck: Menü und zuletzt gemeldete Punkte.</summary>
+    internal readonly Dictionary<string, (string page, List<(double x, double y)> points)> _recording = new();
+
+    /// <summary>Anordnung (runde Tasten oder Raster) der aktuellen Seite ans Tablet schicken.</summary>
+    void SendLayout(DeckView v)
+    {
+        var d = Def(v);
+        if (Tablets != null && d.Type == DeckDef.Tablet) Tablets.SetLayout(v.Id, d.PadList(v.Page));
+    }
+
+    // ------------------------------------------------------------------ Diktat vom Tablet (für alle Plugins)
+
+    /// <summary>Laufendes Diktat je Tablet-Deck: Kontext der Plugin-Taste, die es angefordert hat.</summary>
+    readonly Dictionary<string, string> _dictation = new();
+
+    /// <summary>
+    /// Plugin-Ereignis „bulldeck.dictation“ {action: start|stop|cancel, lang?}: Diktat am Tablet des Decks dieser Taste
+    /// (liegt die Taste nicht auf einem Tablet-Deck: am ersten verbundenen Tablet). Antwort als „bulldeck.dictation“
+    /// an dieselbe Taste: state = listening | partial | final | stopped | error | unavailable, text, error.
+    /// </summary>
+    void PluginDictation(KeyInstance inst, JsonNode? payload)
+    {
+        var action = (string?)payload?["action"] ?? "start";
+        if (action == "status")
+        {
+            // Plugin fragt, ob Diktat für diese Taste möglich ist; Antwort jetzt und bei jeder Änderung der Tablets
+            bool added;
+            lock (_dictWatch) added = _dictWatch.Add(inst.Context);
+            SendDictationStatus(inst.Context);
+            if (added) lock (_sync) RenderInstance(inst);
+            return;
+        }
+        if (action is not ("start" or "stop" or "cancel")) return;
+        var lang = (string?)payload?["lang"] ?? "";
+        if (lang.Length > 20 || !System.Text.RegularExpressions.Regex.IsMatch(lang, "^[A-Za-z-]*$")) lang = "";
+        var own = DictationDeck(inst);
+        string? deck;
+        lock (_dictation)
+        {
+            // Anderes Diktat an diesem Tablet: übernimmt die neue Taste
+            deck = Tablets?.Dictate(own, action, lang);
+            if (deck == null)
+            {
+                if (action == "start") SendDictation(inst.Context, "unavailable", "", "Kein Tablet verbunden");
+                return;
+            }
+            if (action == "start") _dictation[deck] = inst.Context;
+        }
+        Log.Info($"Diktat {action} am Tablet-Deck '{deck}' für {inst.Action.Plugin.Name}");
+    }
+
+    /// <summary>Tasten, deren Plugin den Diktat-Status abgefragt hat (bekommen Änderungen mitgeteilt).</summary>
+    readonly HashSet<string> _dictWatch = new();
+
+    /// <summary>Braucht diese Taste das Diktat? Manifest „BullDeckRequires“: ["dictation"] oder das Plugin hat den Diktat-Status abgefragt.</summary>
+    bool NeedsDictation(KeyInstance inst)
+    {
+        if (inst.Action.Requires.Contains("dictation")) return true;
+        lock (_dictWatch) return _dictWatch.Contains(inst.Context);
+    }
+
+    /// <summary>Tablets haben sich geändert: Status an die Plugins und Diktat-Tasten neu zeichnen („nicht verfügbar“).</summary>
+    void DictationAvailabilityChanged()
+    {
+        SendDictationStatus();
+        lock (_sync)
+            foreach (var i in _instances.Values.Where(NeedsDictation).ToList()) RenderInstance(i);
+    }
+
+    string? DictationDeck(KeyInstance inst) => Cfg.FindDeck(inst.DeckId) is { Type: DeckDef.Tablet } ? inst.DeckId : null;
+
+    void SendDictationStatus()
+    {
+        List<string> all;
+        lock (_dictWatch) all = _dictWatch.ToList();
+        foreach (var c in all) SendDictationStatus(c);
+    }
+
+    void SendDictationStatus(string ctx)
+    {
+        KeyInstance? inst;
+        lock (_sync) _instances.TryGetValue(ctx, out inst);
+        if (inst == null) { lock (_dictWatch) _dictWatch.Remove(ctx); return; }
+        var ok = Tablets?.CanDictate(DictationDeck(inst)) == true;
+        SendDictation(ctx, ok ? "available" : "unavailable", "", ok ? "" : "Tablet ohne Diktierfunktion oder nicht verbunden");
+    }
+
+    void OnDictation(string deckId, string state, string text, string err)
+    {
+        string? ctx;
+        lock (_dictation)
+        {
+            if (!_dictation.TryGetValue(deckId, out ctx)) return;
+            if (state is "final" or "stopped" or "error") _dictation.Remove(deckId);
+        }
+        SendDictation(ctx, state, text, err);
+    }
+
+    void SendDictation(string ctx, string state, string text, string err)
+    {
+        lock (_sync)
+        {
+            if (!_instances.TryGetValue(ctx, out var inst)) return;
+            Plugins.Send(inst.Action.Plugin, Event("bulldeck.dictation", inst, new JsonObject { ["state"] = state, ["text"] = text, ["error"] = err }));
+        }
+    }
+
+    /// <summary>Tastendruck von Tablet oder virtuellem Deck: Oberfläche lässt die Taste aufleuchten, solange sie gehalten wird.</summary>
+    void PressFromDeck(DeckView v, int pos, bool down)
+    {
+        NotifyGui(new JsonObject { ["event"] = "press", ["deck"] = v.Id, ["page"] = v.Page, ["pos"] = pos, ["down"] = down });
+        Press(v, pos, down: down, up: !down);
+    }
+
     /// <summary>Aktuelle Seite eines Decks anzeigen (alle Tasten neu zeichnen).</summary>
     public void RenderPage(DeckView v)
     {
         lock (_sync)
         {
             SyncInstances();
+            SendLayout(v);
             RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true);
         }
         Log.Info($"Deck '{v.Id}': Seite '{v.Page}' angezeigt");
@@ -945,10 +1097,18 @@ public sealed partial class DeckApp
                 return;
             }
             var act = spec?["action"];
+            if ((string?)act?["type"] == "hotkey" && !(down && up) && IsGamePage(v))
+            {
+                // Menü „für Games“: Taste so lange gedrückt halten wie die Deck-Taste (z. B. Laufen mit W)
+                var keys = (string?)act["keys"] ?? "";
+                if (down) HoldGameKey(v.Id, pos, keys);
+                if (up) ReleaseGameKey(v.Id, pos);
+                return;
+            }
             if ((string?)act?["type"] == "hotkey" && (bool?)act["repeat"] == true && !(down && up))
             {
                 // Shortcut mit „Wiederholen“: sofort einmal, dann wie die Tastatur wiederholen, bis losgelassen
-                if (down) { _actions.Run(v, act); StartRepeat(v.Id, pos, (string?)act["keys"] ?? ""); }
+                if (down) { _actions.Run(v, act); StartRepeat(v.Id, pos, (string?)act["keys"] ?? "", IsGamePage(v)); }
                 if (up) StopRepeat(v.Id, pos);
                 return;
             }
@@ -957,11 +1117,46 @@ public sealed partial class DeckApp
         }
     }
 
+    /// <summary>Ist die aktuelle Seite dieses Decks ein Menü „für Games“ (nur Tablet-Decks)?</summary>
+    public bool IsGamePage(DeckView v)
+    {
+        lock (_sync) { var d = Cfg.FindDeck(v.Id); return d?.Type == DeckDef.Tablet && d.IsGamePage(v.Page); }
+    }
+
+    /// <summary>Gehaltene Spieltasten je Deck-Taste (Kombination und Sicherung gegen „hängende“ Tasten).</summary>
+    readonly Dictionary<(string deck, int pos), (string keys, CancellationTokenSource cts, Task down)> _held = new();
+
+    void HoldGameKey(string deck, int pos, string keys)
+    {
+        if (keys.Length == 0) return;
+        ReleaseGameKey(deck, pos);
+        var cts = new CancellationTokenSource();
+        var downTask = Task.Run(() =>
+        {
+            try { Input.GameDown(keys); } catch (Exception e) { Log.Warn("Spieltaste: " + e.Message); }
+        });
+        lock (_held) _held[(deck, pos)] = (keys, cts, downTask);
+        // Sicherung: geht das Loslassen verloren (z. B. Bluetooth weg), nach 2 Minuten loslassen
+        _ = Task.Delay(TimeSpan.FromMinutes(2), cts.Token).ContinueWith(t => { if (!t.IsCanceled) ReleaseGameKey(deck, pos); });
+    }
+
+    void ReleaseGameKey(string deck, int pos)
+    {
+        (string keys, CancellationTokenSource cts, Task down) h;
+        lock (_held) { if (!_held.Remove((deck, pos), out h)) return; }
+        h.cts.Cancel();
+        // Erst loslassen, wenn das Drücken fertig ist (bei sehr kurzem Antippen)
+        _ = h.down.ContinueWith(_ =>
+        {
+            try { Thread.Sleep(15); Input.GameUp(h.keys); } catch (Exception e) { Log.Warn("Spieltaste: " + e.Message); }
+        }, TaskScheduler.Default);
+    }
+
     readonly Dictionary<(string deck, int pos), CancellationTokenSource> _repeats = new();
     /// <summary>Tastenwiederholung der Windows-Tastatur, einmal beim Start von BullDeck gelesen.</summary>
     readonly (int delayMs, int intervalMs) _repeat = Input.Repeat;
 
-    void StartRepeat(string deck, int pos, string keys)
+    void StartRepeat(string deck, int pos, string keys, bool game = false)
     {
         if (keys.Length == 0) return;
         StopRepeat(deck, pos);
@@ -976,7 +1171,7 @@ public sealed partial class DeckApp
                 var until = DateTime.UtcNow.AddSeconds(30);   // Sicherung, falls das Loslassen verloren geht (z. B. Verbindung weg)
                 while (!cts.IsCancellationRequested && DateTime.UtcNow < until)
                 {
-                    Input.Combo(keys);
+                    Input.Combo(keys, game);
                     await Task.Delay(interval, cts.Token);
                 }
             }

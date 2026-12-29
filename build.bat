@@ -16,6 +16,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "ForEach-Object { Write-Host ('  beende ' + $_.Name + ' (' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 timeout /t 1 /nobreak >nul
 
+rem Designvorlage bullworks-design: neueste Fassung von GitHub nach gui\bullworks-design.css holen
+if exist "%~dp0bullworks-design.json" (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='%~dp0'.TrimEnd('\'); $d=$p; while ($d -and -not (Test-Path (Join-Path $d 'bullworks-design\design-update.ps1'))) { $d = Split-Path $d -Parent }; if ($d) { & (Join-Path $d 'bullworks-design\design-update.ps1') -Project $p; exit $LASTEXITCODE } else { Write-Host 'Designvorlage: Ordner bullworks-design nicht gefunden - bitte das Repo bullworks-design neben deine Projekte klonen.'; exit 1 }"
+)
+
 echo Baue BullDeckHost.exe (Deck, Plugins, Schnittstelle) ...
 dotnet publish src\BullDeckHost.csproj -c Release -o bin
 if errorlevel 1 goto fehler

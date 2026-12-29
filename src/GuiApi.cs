@@ -136,6 +136,8 @@ public sealed partial class DeckApp
                 if ((int?)body["pos"] is int pp) Press(gv, pp);
                 return HttpResponse.Json("{}");
             case "/api/move": return MoveKey(gv, body);
+            case "/api/pad/record": return RecordPads(gv, body);
+            case "/api/pad/update": return UpdatePad(gv, body);
             case "/api/key/paste": return PasteKey(gv, body);
             case "/api/key/links": return SubmenuLinks(gv, body);
             case "/api/gui/window": return SaveGuiWindow(body);
@@ -234,10 +236,11 @@ public sealed partial class DeckApp
             ["keyColor"] = (string?)d.Node["keyColor"] ?? "#000000",
         };
         if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
+        o["menus"] = d.MenuTree();
         if (d.Type == DeckDef.Tablet) o["orientation"] = (string?)d.Node["orientation"] ?? "";
         if (d.Type == DeckDef.Tablet && d.Node["tablet"] is JsonObject t)
         {
-            o["tablet"] = new JsonObject { ["id"] = (string?)t["id"], ["name"] = (string?)t["name"] };
+            o["tablet"] = new JsonObject { ["id"] = (string?)t["id"], ["name"] = (string?)t["name"], ["w"] = (int?)t["w"], ["h"] = (int?)t["h"] };
             if ((int?)t["w"] is int w && (int?)t["h"] is int h) { o["screenW"] = w; o["screenH"] = h; }
         }
         return o;
@@ -330,6 +333,9 @@ public sealed partial class DeckApp
                 ["defaultKeySize"] = DeckDef.DefaultKeySize,
             },
             ["page"] = v.Page, ["startPage"] = def.StartPage,
+            ["pageMode"] = def.Type == DeckDef.Tablet ? def.PageMode(v.Page) : "",
+            ["pads"] = def.Type == DeckDef.Tablet ? def.PadList(v.Page) : null,
+            ["recording"] = RecordingJson(v.Id),
             ["canBack"] = v.History.Count > 0 || v.Page != def.StartPage,
             ["pages"] = new JsonArray(def.PageNames.Select(n => (JsonNode)n).ToArray()),
             ["keys"] = keys, ["plugins"] = plugins, ["port"] = Server?.Port,
@@ -570,6 +576,83 @@ public sealed partial class DeckApp
         lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
     }
 
+    JsonObject? RecordingJson(string deckId)
+    {
+        lock (_recording)
+            return _recording.TryGetValue(deckId, out var r) ? new JsonObject { ["page"] = r.page, ["count"] = r.points.Count } : null;
+    }
+
+    /// <summary>
+    /// POST /api/pad/record {deck, page, action: start|stop|cancel} – Fingerpositionen am Tablet aufzeichnen (erweiterter Game-Modus).
+    /// „stop“ übernimmt die Punkte als runde Tasten (alle gleich groß) und schaltet das Menü auf den erweiterten Game-Modus.
+    /// </summary>
+    HttpResponse RecordPads(DeckView v, JsonObject body)
+    {
+        var action = (string?)body["action"] ?? "";
+        string page;
+        lock (_sync)
+        {
+            var d = Def(v);
+            if (d.Type != DeckDef.Tablet) return HttpResponse.Text("Nur bei Tablet-Decks möglich.", 400);
+            page = (string?)body["page"] ?? v.Page;
+            if (!d.HasPage(page)) return HttpResponse.Text("Dieses Menü gibt es nicht.", 400);
+        }
+        switch (action)
+        {
+            case "start":
+                if (Tablets?.Record(v.Id, true) != true) return HttpResponse.Text("Das Tablet ist nicht verbunden.", 400);
+                lock (_recording) _recording[v.Id] = (page, []);
+                Log.Info($"Deck '{v.Id}': Aufnahme der Tasten für Menü '{page}' gestartet");
+                break;
+            case "stop":
+            {
+                (string page, List<(double x, double y)> points) rec;
+                lock (_recording) { if (!_recording.Remove(v.Id, out rec)) return HttpResponse.Text("Es läuft keine Aufnahme.", 400); }
+                Tablets?.Record(v.Id, false);
+                if (rec.points.Count == 0) return HttpResponse.Text("Es wurde keine Taste aufgezeichnet.", 400);
+                lock (_sync)
+                {
+                    var d = Def(v);
+                    d.SetPageMode(rec.page, DeckDef.ModeGameExtended);
+                    var n = d.SetRecordedPads(rec.page, rec.points);
+                    SaveConfig();
+                    Log.Info($"Deck '{v.Id}': {n} runde Tasten für Menü '{rec.page}' aufgezeichnet");
+                }
+                RenderPage(v);
+                break;
+            }
+            default:
+                lock (_recording) _recording.Remove(v.Id);
+                Tablets?.Record(v.Id, false);
+                RenderPage(v);
+                break;
+        }
+        lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
+    }
+
+    /// <summary>POST /api/pad/update {deck, pos, x?, y?, r?, delete?} – runde Taste der aktuellen Seite verschieben, Größe ändern, löschen.</summary>
+    HttpResponse UpdatePad(DeckView v, JsonObject body)
+    {
+        var pos = IntOf(body["pos"]) ?? 0;
+        lock (_sync)
+        {
+            var d = Def(v);
+            if (d.Type != DeckDef.Tablet) return HttpResponse.Text("Nur bei Tablet-Decks möglich.", 400);
+            if ((bool?)body["add"] == true)
+            {
+                if (d.PageMode(v.Page) != DeckDef.ModeGameExtended) return HttpResponse.Text("Dieses Menü ist nicht im erweiterten Game-Modus.", 400);
+                var n = d.AddPad(v.Page, (double?)body["x"] ?? 0.5, (double?)body["y"] ?? 0.5, (double?)body["r"] ?? DeckDef.DefaultPadRadius);
+                if (n == 0) return HttpResponse.Text($"Alle {d.Keys} Tasten sind schon vergeben – im Menü „Deck …“ mehr Zeilen oder Spalten einstellen.", 400);
+                SaveConfig();
+            }
+            else if (!d.UpdatePad(v.Page, pos, (double?)body["x"], (double?)body["y"], (double?)body["r"], (bool?)body["delete"] == true))
+                return HttpResponse.Text("Diese Taste gibt es nicht.", 400);
+            SaveConfig();
+        }
+        RenderPage(v);
+        lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
+    }
+
     /// <summary>POST /api/deck/update {deck, name, rows, cols, keySize} – beim fifine-Deck nur der Name.</summary>
     HttpResponse UpdateDeck(DeckView v, JsonObject body)
     {
@@ -582,11 +665,24 @@ public sealed partial class DeckApp
         {
             var d = Def(v);
             if (d.Type == DeckDef.Virtual) d.Node["window"] = WindowFromBody(body, WindowSettings.Parse(d.Node["window"])).ToJson();
+            if (d.Type == DeckDef.Tablet && body["pageModes"] is JsonObject pm)
+            {
+                // Tastenmodus je Menü: "" Standard, "game", "game-extended"; nicht genannte Menüs = Standard
+                foreach (var p in d.PageNames.ToList()) d.SetPageMode(p, (string?)pm[p]);
+            }
             if (d.Type == DeckDef.Tablet) AssignTablet(d, body);
             Cfg.UpdateDeck(d, (string?)body["name"], rows, cols, size);
             SetFrame(d, body);
             SetFrameColor(d, body);
             SetKeyColor(d, body);
+            if (body["pageLooks"] is JsonObject pl)
+            {
+                // Rahmen und Farben je Menü {page: {frame, frameColor, keyColor}}
+                foreach (var (page, val) in pl)
+                    if (val is JsonObject lk)
+                        d.SetPageLook(page, (string?)lk["frame"],
+                            WindowSettings.CleanColor((string?)lk["frameColor"] ?? "") , WindowSettings.CleanColor((string?)lk["keyColor"] ?? ""));
+            }
             SaveConfig();
             UpdatePluginDevices();
             SyncViews();
@@ -798,7 +894,7 @@ public sealed partial class DeckApp
         try
         {
             file = FileDialog.OpenFile("Icon wählen", root,
-                [("Bilder (PNG, JPG, GIF, BMP, ICO, SVG)", string.Join(';', IconFiles.Extensions.Select(e => "*" + e))), ("Alle Dateien", "*.*")]);
+                [("Bilder (PNG, JPG, GIF, BMP, ICO, SVG, Android-XML)", string.Join(';', IconFiles.Extensions.Select(e => "*" + e))), ("Alle Dateien", "*.*")]);
         }
         catch (Exception e)
         {
@@ -808,8 +904,18 @@ public sealed partial class DeckApp
         }
         if (file == null) return HttpResponse.Json("{\"cancel\":true}");
         if (!IconFiles.Extensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
-            return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO oder SVG", 400);
+            return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO, SVG oder Android-XML", 400);
         var full = Path.GetFullPath(file);
+        if (Path.GetExtension(full).Equals(".xml", StringComparison.OrdinalIgnoreCase))
+        {
+            // Android-Vektorgrafik: als SVG unter icons\user ablegen (die XML-Datei bleibt unverändert)
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(full); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return HttpResponse.Text("Datei nicht lesbar: " + e.Message, 400); }
+            var svgPath = IconFiles.XmlToSvgFile(Path.Combine(root, "user", Path.GetFileName(full)), bytes);
+            if (svgPath == null) return HttpResponse.Text("Die XML-Datei ist keine Android-Vektorgrafik (<vector>).", 400);
+            return HttpResponse.Json(new JsonObject { ["path"] = Path.GetRelativePath(_baseDir, svgPath).Replace('\\', '/') }.ToJsonString());
+        }
         var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
         {
@@ -923,9 +1029,16 @@ public sealed partial class DeckApp
         var name = Path.GetFileName(r.Q("name") ?? "icon.png");
         name = Regex.Replace(name, @"[^\w.\- ]", "_");
         var ext = Path.GetExtension(name).ToLowerInvariant();
-        if (!IconFiles.Extensions.Contains(ext)) return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO oder SVG", 400);
+        if (!IconFiles.Extensions.Contains(ext)) return HttpResponse.Text("Nur PNG, JPG, GIF, BMP, ICO, SVG oder Android-XML", 400);
         var dir = Path.Combine(_baseDir, "icons", "user");
         Directory.CreateDirectory(dir);
+        if (ext == ".xml")
+        {
+            // Android-Vektorgrafik: als SVG speichern
+            var svgPath = IconFiles.XmlToSvgFile(Path.Combine(dir, name), r.Body);
+            if (svgPath == null) return HttpResponse.Text("Die XML-Datei ist keine Android-Vektorgrafik (<vector>).", 400);
+            return HttpResponse.Json(new JsonObject { ["path"] = Path.GetRelativePath(_baseDir, svgPath).Replace('\\', '/') }.ToJsonString());
+        }
         var file = Path.Combine(dir, name);
         for (int i = 2; File.Exists(file); i++) file = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(name)} {i}{ext}");
         File.WriteAllBytes(file, r.Body);

@@ -51,7 +51,140 @@ public sealed class DeckDef
     }
 
     public IEnumerable<string> PageNames => PagesNode.Select(p => p.Key);
+
+    /// <summary>Tastenmodus eines Menüs (pages.&lt;name&gt;.mode): "" = Standard, "game" = Game-Modus, "game-extended" = erweiterter Game-Modus.</summary>
+    public const string ModeGame = "game", ModeGameExtended = "game-extended";
+
+    public string PageMode(string page)
+    {
+        if (PagesNode[page] is not JsonObject p) return "";
+        var m = (string?)p["mode"];
+        if (m is ModeGame or ModeGameExtended) return m;
+        return (bool?)p["game"] == true ? ModeGame : "";   // ältere Einstellung „für Games“
+    }
+
+    /// <summary>Standardgröße einer runden Taste direkt nach der Aufnahme (Radius, Anteil an der kürzeren Bildschirmseite).</summary>
+    public const double DefaultPadRadius = 0.07;
+
+    /// <summary>
+    /// Runde Tasten eines Menüs im erweiterten Game-Modus (pages.&lt;name&gt;.pads): Eintrag i gehört zu Taste pos = i + 1,
+    /// x/y = Mittelpunkt (0…1 der Bildschirmbreite/-höhe des Tablets), r = Radius (Anteil der kürzeren Seite).
+    /// Gelöschte Tasten bleiben als null stehen, damit sich die Positionen der anderen nicht verschieben.
+    /// </summary>
+    public JsonArray? PadsNode(string page) => PagesNode[page]?["pads"] as JsonArray;
+
+    /// <summary>Aufgezeichnete Fingerpositionen als neue runde Tasten übernehmen (alle gleich groß), höchstens <see cref="Keys"/>.</summary>
+    public int SetRecordedPads(string page, IEnumerable<(double x, double y)> points)
+    {
+        var p = EnsurePage(page);
+        var arr = new JsonArray();
+        foreach (var (x, y) in points.Take(Keys))
+            arr.Add(new JsonObject { ["x"] = Math.Round(Math.Clamp(x, 0, 1), 4), ["y"] = Math.Round(Math.Clamp(y, 0, 1), 4), ["r"] = DefaultPadRadius });
+        p["pads"] = arr;
+        return arr.Count;
+    }
+
+    /// <summary>Einzelne runde Taste hinzufügen (erste freie Nummer); 0 = alle Tasten des Decks belegt.</summary>
+    public int AddPad(string page, double x, double y, double r)
+    {
+        var p = EnsurePage(page);
+        if (p["pads"] is not JsonArray arr) p["pads"] = arr = new JsonArray();
+        var pad = new JsonObject { ["x"] = Math.Round(Math.Clamp(x, 0, 1), 4), ["y"] = Math.Round(Math.Clamp(y, 0, 1), 4), ["r"] = Math.Round(Math.Clamp(r, 0.02, 0.4), 4) };
+        for (int i = 0; i < arr.Count && i < Keys; i++)
+            if (arr[i] == null) { arr[i] = pad; SetKey(page, i + 1, null); return i + 1; }
+        if (arr.Count >= Keys) return 0;
+        arr.Add(pad);
+        SetKey(page, arr.Count, null);
+        return arr.Count;
+    }
+
+    /// <summary>Runde Taste ändern (Position/Größe) oder löschen; false = gibt es nicht.</summary>
+    public bool UpdatePad(string page, int pos, double? x, double? y, double? r, bool delete)
+    {
+        if (PadsNode(page) is not JsonArray arr || pos < 1 || pos > arr.Count || arr[pos - 1] is not JsonObject pad) return false;
+        if (delete) { arr[pos - 1] = null; SetKey(page, pos, null); return true; }
+        if (x is double xv) pad["x"] = Math.Round(Math.Clamp(xv, 0, 1), 4);
+        if (y is double yv) pad["y"] = Math.Round(Math.Clamp(yv, 0, 1), 4);
+        if (r is double rv) pad["r"] = Math.Round(Math.Clamp(rv, 0.02, 0.4), 4);
+        return true;
+    }
+
+    /// <summary>Runde Tasten zum Anzeigen: nur im erweiterten Game-Modus, nur vorhandene (pos, x, y, r).</summary>
+    public JsonArray? PadList(string page)
+    {
+        if (PageMode(page) != ModeGameExtended) return null;
+        var list = new JsonArray();
+        if (PadsNode(page) is not JsonArray arr) return list;
+        for (int i = 0; i < arr.Count && i < Keys; i++)
+            if (arr[i] is JsonObject p)
+                list.Add(new JsonObject { ["pos"] = i + 1, ["x"] = (double?)p["x"] ?? 0.5, ["y"] = (double?)p["y"] ?? 0.5, ["r"] = (double?)p["r"] ?? DefaultPadRadius });
+        return list;
+    }
+
+    /// <summary>Game-Modus (normal oder erweitert): Tastenkürzel mit Scancode, gehalten solange die Deck-Taste gedrückt ist.</summary>
+    public bool IsGamePage(string page) => PageMode(page).Length > 0;
+
+    public void SetPageMode(string page, string? mode)
+    {
+        if (PagesNode[page] is not JsonObject p) return;
+        p.Remove("game");
+        if (mode is ModeGame or ModeGameExtended) p["mode"] = mode; else p.Remove("mode");
+    }
+
+    /// <summary>
+    /// Menübaum: Startseite und darunter die Untermenüs, wie sie über Tasten erreichbar sind
+    /// (Name = Anzeigetext der Taste, die das Menü öffnet). Nicht erreichbare Seiten kommen ans Ende.
+    /// </summary>
+    public JsonArray MenuTree()
+    {
+        var seen = new HashSet<string>();
+        JsonObject Node(string page, string title)
+        {
+            seen.Add(page);
+            var children = new JsonArray();
+            foreach (var (_, k) in KeysOf(page).ToList())
+                foreach (var t in Config.PageTargets(k))
+                    if (HasPage(t) && !seen.Contains(t))
+                    {
+                        var label = ((string?)k?["label"] ?? "").Replace('\n', ' ').Trim();
+                        children.Add(Node(t, label.Length > 0 ? label : t));
+                    }
+            return new JsonObject
+            {
+                ["page"] = page, ["title"] = title, ["mode"] = PageMode(page), ["pads"] = PadList(page)?.Count ?? 0,
+                ["frame"] = PageFrame(page), ["frameColor"] = PageFrameColor(page), ["keyColor"] = PageKeyColor(page),
+                ["children"] = children,
+            };
+        }
+        var tree = new JsonArray { Node(StartPage, "Hauptmenü") };
+        foreach (var p in PageNames.ToList())
+            if (!seen.Contains(p)) tree.Add(Node(p, p + " (ohne Taste)"));
+        return tree;
+    }
     public bool HasPage(string name) => PagesNode[name] is JsonObject;
+
+    // ------------------------------------------------------------ Rahmen und Farben je Menü (sonst die Werte des Decks)
+    public const string DefaultFrameColor = "#5A5A5A", DefaultKeyColor = "#000000";
+
+    /// <summary>Rahmen je Menü: "all" | "defined" | "none"; ohne eigene Angabe der Wert des Decks.</summary>
+    public string PageFrame(string page) => (string?)PagesNode[page]?["frame"] ?? (string?)Node["frame"] ?? "none";
+    public string PageFrameColor(string page) => (string?)PagesNode[page]?["frameColor"] ?? (string?)Node["frameColor"] ?? DefaultFrameColor;
+    public string PageKeyColor(string page) => (string?)PagesNode[page]?["keyColor"] ?? (string?)Node["keyColor"] ?? DefaultKeyColor;
+
+    /// <summary>Rahmen und Farben eines Menüs setzen; gleiche Werte wie beim Deck werden nicht eigens gespeichert.</summary>
+    public void SetPageLook(string page, string? frame, string? frameColor, string? keyColor)
+    {
+        if (!HasPage(page)) return;
+        var p = EnsurePage(page);
+        void Put(string key, string? value, string deckValue)
+        {
+            if (value == null) return;
+            if (value == deckValue) p.Remove(key); else p[key] = value;
+        }
+        Put("frame", frame is "all" or "defined" or "none" ? frame : null, (string?)Node["frame"] ?? "none");
+        Put("frameColor", frameColor, (string?)Node["frameColor"] ?? DefaultFrameColor);
+        Put("keyColor", keyColor, (string?)Node["keyColor"] ?? DefaultKeyColor);
+    }
 
     public JsonObject KeysOf(string page)
     {

@@ -28,7 +28,7 @@ public sealed class Actions(DeckApp app, Config cfg)
         var type = (string?)a["type"];
         switch (type)
         {
-            case "hotkey": Input.Combo(S(a, "keys")); break;
+            case "hotkey": Input.Combo(S(a, "keys"), app.IsGamePage(view)); break;
             case "media": Input.Combo(S(a, "key")); break;
             case "text": Input.Type(S(a, "text")); break;
             case "run":

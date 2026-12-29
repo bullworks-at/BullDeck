@@ -383,7 +383,10 @@ public static class Render
         if ((string?)spec["frame_color"] is { Length: 7 } fc && fc[0] == '#' && uint.TryParse(fc[1..], System.Globalization.NumberStyles.HexNumber, null, out var rgb))
             color = 0xFF000000 | rgb;
         GdipCreatePen1(color, t, 2 /* Pixel */, out var pen);
-        GdipDrawPath(g, pen, path);
+        // Runde Taste (erweiterter Game-Modus): Kreis statt abgerundetem Quadrat
+        if (spec["frame_round"] is JsonValue rv && rv.TryGetValue<bool>(out var round) && round)
+            GdipDrawEllipse(g, pen, t / 2, t / 2, size - t, size - t);
+        else GdipDrawPath(g, pen, path);
         GdipDeletePen(pen);
         GdipDeletePath(path);
     }

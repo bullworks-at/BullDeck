@@ -21,6 +21,11 @@ public sealed class PluginAction
     public string? Icon, Tooltip, PropertyInspectorPath;
     public List<ActionState> States = [];
     public bool VisibleInList = true, DisableAutomaticStates, SupportsKeypad = true;
+    /// <summary>
+    /// BullDeck-Erweiterung im Manifest je Aktion: „BullDeckRequires“: ["dictation"] – braucht ein Tablet mit Diktierfunktion.
+    /// Fehlt sie, zeigt BullDeck selbst „nicht verfügbar“ auf der Taste (andere Programme ignorieren das Feld).
+    /// </summary>
+    public HashSet<string> Requires = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Ein Plugin im Stream-Deck/OpenDeck-Format (Ordner „…sdPlugin“ mit manifest.json).</summary>
@@ -89,6 +94,8 @@ public sealed class Plugin
                 VisibleInList = B(ao, "VisibleInActionsList") ?? true,
                 DisableAutomaticStates = B(ao, "DisableAutomaticStates") ?? false,
             };
+            foreach (var rq in ao["BullDeckRequires"] as JsonArray ?? [])
+                if ((string?)rq is { Length: > 0 and < 40 } rs) act.Requires.Add(rs);
             if (ao["Controllers"] is JsonArray ctl && ctl.Count > 0)
                 act.SupportsKeypad = ctl.Any(c => string.Equals((string?)c, "Keypad", StringComparison.OrdinalIgnoreCase));
             foreach (var st in ao["States"] as JsonArray ?? [])

@@ -61,6 +61,12 @@ public sealed class TabletServer : IDisposable
     /// <summary>Für diesen Lauf abgelehnte Tablets: werden sofort getrennt.</summary>
     readonly HashSet<string> _rejected = [];
 
+    /// <summary>Diktat am Tablet: Zustand bzw. erkannter Text (Deck-Kennung, state, text, error).</summary>
+    public Action<string, string, string, string>? Dictation;
+
+    /// <summary>Aufnahme läuft und das Tablet meldet die erfassten Punkte (Deck-Kennung, Punkte 0…1).</summary>
+    public Action<string, List<(double x, double y)>>? Recorded;
+
     /// <summary>Akkustand des Tablets eines Decks hat sich geändert (Deck-Kennung).</summary>
     public Action<string>? BatteryChanged;
 
@@ -301,6 +307,45 @@ public sealed class TabletServer : IDisposable
         foreach (var c in targets) c.QueueKey(pos, copy);
     }
 
+    /// <summary>
+    /// Anordnung der Tasten schicken: runde Tasten (erweiterter Game-Modus) oder null/leer = normales Raster.
+    /// Kommt nach „deck“ und bei jedem Seitenwechsel.
+    /// </summary>
+    public void SetLayout(string deckId, JsonArray? pads)
+    {
+        List<Conn> targets;
+        lock (_conns) targets = _conns.Where(c => c.Active && c.DeckId == deckId).ToList();
+        foreach (var c in targets) c.Send(new JsonObject { ["t"] = "layout", ["pads"] = pads?.DeepClone() ?? new JsonArray() });
+    }
+
+    /// <summary>
+    /// Diktat am Tablet starten/beenden (Spracherkennung am Tablet, Text kommt als „dictation“ zurück).
+    /// deckId null = das erste verbundene Tablet. Rückgabe: Deck-Kennung des Tablets oder null (keins verbunden).
+    /// </summary>
+    public string? Dictate(string? deckId, string action, string lang)
+    {
+        Conn? c;
+        lock (_conns) c = _conns.FirstOrDefault(x => x.Active && x.DeckId != null && (deckId == null || x.DeckId == deckId));
+        if (c == null) return null;
+        c.Send(new JsonObject { ["t"] = "dictate", ["action"] = action, ["lang"] = lang });
+        return c.DeckId;
+    }
+
+    /// <summary>Kann das Tablet dieses Decks diktieren (deckId null = irgendein verbundenes Tablet)?</summary>
+    public bool CanDictate(string? deckId)
+    {
+        lock (_conns) return _conns.Any(x => x.Active && x.DeckId != null && (deckId == null || x.DeckId == deckId) && x.CanDictate);
+    }
+
+    /// <summary>Aufnahme der Fingerpositionen am Tablet starten oder beenden.</summary>
+    public bool Record(string deckId, bool on)
+    {
+        List<Conn> targets;
+        lock (_conns) targets = _conns.Where(c => c.Active && c.DeckId == deckId).ToList();
+        foreach (var c in targets) c.Send(new JsonObject { ["t"] = "record", ["on"] = on });
+        return targets.Count > 0;
+    }
+
     internal byte[] RenderJpeg(JsonObject? look, int size) =>
         Render.KeyJpeg(look, new DeviceConfig { ImageSize = size }, _baseDir, (float)size / _deviceImageSize);
 
@@ -357,6 +402,8 @@ public sealed class TabletServer : IDisposable
         public bool Active, Welcomed;
         public volatile List<(string pkg, string name)> Apps = [];
         public volatile int Battery = -1;
+        /// <summary>Tablet kann diktieren (Spracherkennung und Mikrofon vorhanden; ältere Apps melden nichts = nein).</summary>
+        public bool CanDictate;
         public volatile bool Charging;
         public readonly Dictionary<string, TaskCompletionSource<byte[]?>> IconWaits = new();
         readonly object _writeLock = new();
@@ -410,6 +457,7 @@ public sealed class TabletServer : IDisposable
                     if (Id.Length == 0 || Id.Length > 100) { Close(); return; }
                     Name = ((string?)m["name"] ?? "Tablet").Trim();
                     if (Name.Length > 60) Name = Name[..60];
+                    CanDictate = (bool?)m["dictation"] == true;
                     W = Math.Clamp((int?)m["w"] ?? 1280, 200, 10000);
                     H = Math.Clamp((int?)m["h"] ?? 800, 200, 10000);
                     if (m["cache"] is JsonArray ca)
@@ -452,6 +500,30 @@ public sealed class TabletServer : IDisposable
                     Battery = Math.Clamp((int?)m["level"] ?? -1, -1, 100);
                     Charging = (bool?)m["charging"] ?? false;
                     if (Active && DeckId is { } bd) server.BatteryChanged?.Invoke(bd);
+                    break;
+                case "dictation":
+                    // Diktat: Zustand (listening, partial, final, stopped, error) und Text, höchstens 4000 Zeichen
+                    if (Active && DeckId is { } dd)
+                    {
+                        var state = (string?)m["state"] ?? "";
+                        if (state is not ("listening" or "partial" or "final" or "stopped" or "error")) break;
+                        var text = ((string?)m["text"] ?? "");
+                        if (text.Length > 4000) text = text[..4000];
+                        var err = ((string?)m["error"] ?? "");
+                        if (err.Length > 200) err = err[..200];
+                        server.Dictation?.Invoke(dd, state, text, err);
+                    }
+                    break;
+                case "recorded":
+                    // Aufnahme: Liste der Punkte (0…1), höchstens 400
+                    if (Active && DeckId is { } rd && m["points"] is JsonArray pts)
+                    {
+                        var rec = new List<(double, double)>();
+                        foreach (var p in pts.OfType<JsonObject>().Take(TabletServer.MaxKeys))
+                            if ((double?)p["x"] is double px && (double?)p["y"] is double py && double.IsFinite(px) && double.IsFinite(py))
+                                rec.Add((Math.Clamp(px, 0, 1), Math.Clamp(py, 0, 1)));
+                        server.Recorded?.Invoke(rd, rec);
+                    }
                     break;
                 case "launchFailed":
                     Log.Warn($"Tablet {Name}: App {(string?)m["pkg"]} ist nicht installiert oder lässt sich nicht starten");

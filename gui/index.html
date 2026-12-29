@@ -5,21 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BullDeck</title>
 <link rel="icon" href="/gui/bulldeck.ico">
+<link rel="stylesheet" href="/gui/bullworks-design.css">
 <style>
   :root {
-    --bench: #E8EAED;        /* Arbeitsbereich */
-    --panel: #F6F7F9;
-    --body: #2B2E34;         /* Gerätekörper */
+    /* Farben und Schriften aus der Designvorlage bullworks-design.css (hell/dunkel nach Windows) */
+    --bench: var(--bw-bench);        /* Arbeitsbereich */
+    --panel: var(--bw-panel);
+    --body: #2B2E34;                 /* Gerätekörper – bleibt in beiden Designs dunkel */
     --body-edge: #1E2025;
-    --ink: #1D2025;
-    --muted: #5C6470;
-    --line: #CDD1D7;
-    --led: #F0A400;          /* Auswahl – wie die Beleuchtung des Decks */
-    --led-soft: rgba(240, 164, 0, .28);
-    --danger: #B3261E;
-    --ok: #2E7D32;
-    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --ink: var(--bw-ink);
+    --muted: var(--bw-muted);
+    --line: var(--bw-line);
+    --led: var(--bw-accent);         /* Auswahl – wie die Beleuchtung des Decks */
+    --led-soft: var(--bw-accent-soft);
+    --danger: var(--bw-danger);
+    --ok: var(--bw-ok);
+    --font: var(--bw-font);
+    --font-display: var(--bw-font-display);
     --key: clamp(64px, 8.4vw, 104px);
   }
   * { box-sizing: border-box; }
@@ -40,22 +42,22 @@
   .brand { font: 600 17px/1 var(--font-display); letter-spacing: -.01em; margin-right: 6px; color: inherit; text-decoration: none; }
   .brand:hover { text-decoration: underline; text-underline-offset: 3px; }
   .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .crumbs select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 240px; }
+  .crumbs select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bw-surface); max-width: 240px; }
   .btn {
-    border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 12px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--bw-surface); border-radius: 6px; padding: 5px 12px; cursor: pointer;
   }
-  .btn:hover { border-color: #AEB4BC; }
+  .btn:hover { border-color: var(--bw-line-strong); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .btn.primary { background: var(--body); border-color: var(--body); color: #fff; }
+  .btn.primary { background: var(--bw-primary); border-color: var(--bw-primary); color: var(--bw-on-primary); }
   .btn.danger { color: var(--danger); }
   .hright { margin-left: auto; display: flex; align-items: center; gap: 14px; }
   .status { display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
   .version { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .iconbtn {
     position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
-    border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bw-surface); cursor: pointer; color: var(--muted);
   }
-  .iconbtn:hover { border-color: #AEB4BC; color: var(--ink); }
+  .iconbtn:hover { border-color: var(--bw-line-strong); color: var(--ink); }
   .iconbtn svg { width: 17px; height: 17px; }
   .iconbtn.has-update { color: var(--ink); border-color: var(--led); }
   .iconbtn.has-update::after {
@@ -67,7 +69,7 @@
   .vtable dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .vtable dd.new { color: var(--ok); }
   .repo-link { word-break: break-all; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: #9AA1AB; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bw-line-strong); }
   .dot.on { background: var(--ok); }
   .dot.off { background: var(--danger); }
 
@@ -116,26 +118,26 @@
   .pane h2 { font: 600 19px/1.25 var(--font-display); margin: 0 0 2px; }
   .pane .sub { color: var(--muted); margin: 0 0 18px; }
   /* Titelleisten „Haupt Konfiguration“ / „Detail Konfiguration“ über die ganze Breite der Spalte */
-  .pane .titlebar { margin: 0 -22px 16px; padding: 7px 22px; background: #E4E7EB; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-    font: 600 13px/1.3 var(--font-display); color: #2B3038; }
+  .pane .titlebar { margin: 0 -22px 16px; padding: 7px 22px; background: var(--bw-subtle); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    font: 600 13px/1.3 var(--font-display); color: var(--bw-subtle-ink); }
   .pane .titlebar:first-child { margin-top: -20px; border-top: 0; }
   .pane .titlebar.detail { margin-top: 22px; }
   .field { margin-bottom: 14px; }
   .field label { display: block; font-weight: 600; margin-bottom: 5px; }
   .field .help { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
   .field input[type=text], .field input[type=url], .field textarea, .field select {
-    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bw-surface);
   }
   .field textarea { resize: vertical; min-height: 54px; }
   .field input.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
   .field .check { display: flex; gap: 8px; align-items: center; }
   .field .error { color: var(--danger); font-size: 12.5px; margin-top: 4px; }
-  .field code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .field code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: var(--bw-surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
   .field textarea.code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; min-height: 150px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .iconbox { width: 52px; height: 52px; border-radius: 8px; background: #050506; display: grid; place-items: center; overflow: hidden; flex: none; }
   .iconbox img { max-width: 100%; max-height: 100%; }
-  .iconbox.none { background: transparent; border: 1px dashed #AEB4BC; color: var(--muted); font-size: 11px; text-align: center; line-height: 1.2; }
+  .iconbox.none { background: transparent; border: 1px dashed var(--bw-line-strong); color: var(--muted); font-size: 11px; text-align: center; line-height: 1.2; }
   .recorder { font-family: Consolas, "Cascadia Mono", monospace; }
   .recorder.listening { border-color: var(--led) !important; box-shadow: 0 0 0 3px var(--led-soft); }
   hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
@@ -152,16 +154,16 @@
   /* Plugin-Liste: passt sie nicht in eine Zeile, geht es in der nächsten weiter (wie ein Zeilenumbruch) */
   footer { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 6px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; }
   footer .pl { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-  footer .pl .upbox { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; border: 1.5px solid #1A73E8; border-radius: 999px; }
-  footer .pl .uptext { color: #1A73E8; font-weight: 600; }
-  a.plink { color: inherit; text-decoration: underline; text-decoration-color: #9AA0A8; text-underline-offset: 2px; }
+  footer .pl .upbox { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; border: 1.5px solid var(--bw-link); border-radius: 999px; }
+  footer .pl .uptext { color: var(--bw-link); font-weight: 600; }
+  a.plink { color: inherit; text-decoration: underline; text-decoration-color: var(--bw-line-strong); text-underline-offset: 2px; }
   a.plink:hover { color: var(--ink); text-decoration-color: currentColor; }
   a.plink:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; border-radius: 2px; }
   footer .err { color: var(--danger); }
 
   /* Kontextmenü */
   .menu {
-    position: fixed; z-index: 50; min-width: 210px; padding: 5px; background: #fff; border: 1px solid var(--line);
+    position: fixed; z-index: 50; min-width: 210px; padding: 5px; background: var(--bw-surface); border: 1px solid var(--line);
     border-radius: 8px; box-shadow: 0 10px 28px -8px rgba(20,22,26,.35);
   }
   .menu[hidden] { display: none; }
@@ -169,7 +171,7 @@
     position: relative; display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border: 0;
     background: none; border-radius: 5px; text-align: left; cursor: pointer;
   }
-  .mi:hover, .mi:focus-visible, .mi.open { background: #EEF0F3; outline: none; }
+  .mi:hover, .mi:focus-visible, .mi.open { background: var(--bw-hover); outline: none; }
   .mi img { width: 20px; height: 20px; border-radius: 4px; background: #2B2E34; object-fit: contain; }
   .mi .ph { width: 20px; height: 20px; flex: none; }
   .mi .arrow { margin-left: auto; color: var(--muted); }
@@ -185,7 +187,7 @@
     width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
     border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
   }
-  dialog.plugins::backdrop { background: rgba(30,32,37,.35); }
+  dialog.plugins::backdrop { background: var(--bw-backdrop); }
   /* Farbauswahl (ersetzt das kleine Fenster des Browsers): Fläche, Farbton, Vorschläge, RGB */
   dialog.plugins.colordlg { width: min(440px, calc(100vw - 40px)); }
   .cp-sv { position: relative; height: 170px; border-radius: 8px; overflow: hidden; cursor: crosshair; touch-action: none; }
@@ -194,21 +196,21 @@
   .cp-row { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
   .cp-preview { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
   .cp-hue { flex: 1; -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-  .cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid #1D2025; }
+  .cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--bw-surface); border: 2px solid #1D2025; }
   .cp-label { font-weight: 600; margin: 16px 0 6px; }
   .cp-swatches { display: grid; grid-template-columns: repeat(auto-fill, 30px); gap: 8px; }
   .cp-swatches button { width: 30px; height: 30px; border-radius: 7px; border: 1px solid rgba(0,0,0,.18); padding: 0; cursor: pointer; }
   .cp-swatches button:hover, .cp-swatches button:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
   .cp-rgb { display: grid; grid-template-columns: repeat(3, 1fr) 1.4fr; gap: 8px; margin-top: 16px; }
   .cp-rgb label { display: grid; gap: 3px; text-align: center; font-size: 12.5px; color: var(--muted); }
-  .cp-rgb input { width: 100%; box-sizing: border-box; text-align: center; padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
+  .cp-rgb input { width: 100%; box-sizing: border-box; text-align: center; padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: var(--bw-surface); }
   .dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
   .dlg-head h2 { font: 600 19px/1.25 var(--font-display); margin: 0; }
   .dlg-head .btn:last-child { margin-left: auto; }
   .dlg-body { padding: 14px 20px 20px; overflow: auto; max-height: calc(100vh - 160px); }
   .dropzone {
-    border: 1.5px dashed #AEB4BC; border-radius: 10px; padding: 14px 16px; display: flex; align-items: center; gap: 14px;
-    background: #fff; margin-bottom: 14px;
+    border: 1.5px dashed var(--bw-line-strong); border-radius: 10px; padding: 14px 16px; display: flex; align-items: center; gap: 14px;
+    background: var(--bw-surface); margin-bottom: 14px;
   }
   .dropzone.over, body.filedrag .dropzone { border-color: var(--led); box-shadow: 0 0 0 3px var(--led-soft); }
   .dropzone p { margin: 0; color: var(--muted); }
@@ -218,7 +220,7 @@
   .tablet-ask { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 8px; text-align: center; }
   .tablet-ask p { margin: 0 0 8px; }
   .tablet-ask .btn { margin: 0 4px; }
-  .approved-list { margin: 6px 0 0; padding: 0; list-style: none; }
+  .approved-list { grid-column: 1 / -1; margin: 6px 0 0; padding: 0; list-style: none; }
   .approved-list li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
   .approved-list li span { flex: 1; }
   .deckform { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 4px 0 12px; }
@@ -228,12 +230,51 @@
   .deckform input:disabled { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); cursor: not-allowed; }
   .deckform .note { grid-column: 1 / -1; color: var(--muted); margin: 0; }
   .deckform .note.bad { color: var(--danger); }
+  /* Erweiterter Game-Modus: runde Tasten frei auf der Tablet-Fläche */
+  .padboard { position: relative; width: max(280px, min(calc(100vw - 560px), calc((100vh - 260px) * var(--ar)))); max-width: none; aspect-ratio: var(--ar); flex: none;
+    background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; touch-action: none; }
+  .padboard .key { position: absolute; height: auto; transform: translate(-50%, -50%); border-radius: 50%; padding: 0; overflow: visible; cursor: grab; }
+  .padboard .key img { border-radius: 50%; }
+  /* Taste wird gerade am Tablet gedrückt */
+  .key.lit { outline: 3px solid #facc15; outline-offset: 2px; box-shadow: 0 0 14px 4px rgba(250, 204, 21, .7); }
+  .padboard .key.lit { border-radius: 50%; }
+  /* Zoom (Strg + Mausrad): Fläche wird größer, der Rahmen scrollt */
+  .device:has(> .padboard.zoomed) { overflow: auto; box-sizing: border-box; }
+  .padzoom { position: sticky; left: 4px; top: 4px; font-size: 11px; color: var(--muted, #888); pointer-events: none; }
+  .padboard .key.dragging { cursor: grabbing; opacity: .85; }
+  .padboard .key .grip { position: absolute; right: 2%; bottom: 2%; width: 14px; height: 14px; border-radius: 50%; background: var(--accent, #3b82f6); border: 2px solid var(--panel); cursor: nwse-resize; display: none; }
+  .padboard .key.selected .grip { display: block; }
+  .padboard .padnum { position: absolute; left: 50%; top: -16px; transform: translateX(-50%); font-size: 11px; color: var(--muted, #888); pointer-events: none; }
+  .padempty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--muted, #888); }
+  #dPadArea { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+  #dPadArea[hidden] { display: none; }
+  #dPadArea .padbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mtree .mname { cursor: pointer; }
+  .mtree .mrow.cur .mname { font-weight: 600; text-decoration: underline; }
+  .deckcols { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .deckcols > .deckform { flex: 1 1 360px; }
+  .deckright { flex: 0 1 340px; min-width: 260px; border-left: 1px solid var(--line); padding-left: 20px; display: grid; gap: 18px; }
+  .menutree { min-width: 0; }
+  .menulook h3 { margin: 4px 0 8px; font: 600 14px/1.3 var(--font-display); }
+  .lookform { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; }
+  .mtree .mname { background: none; border: 0; padding: 3px 6px; border-radius: 6px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .mtree .mname:hover { background: var(--panel); }
+  .mtree .mrow.cur .mname { background: var(--panel); font-weight: 600; text-decoration: none; outline: 1px solid var(--line); }
+  .menutree h3 { margin: 4px 0 6px; font: 600 14px/1.3 var(--font-display); }
+  .menutree .note { color: var(--muted); margin: 0 0 10px; font-size: 13px; }
+  .mtree, .mtree ul { list-style: none; margin: 0; padding: 0; }
+  .mtree ul { padding-left: 18px; border-left: 1px dotted var(--line); margin-left: 7px; }
+  .mtree li { margin: 2px 0; }
+  .mtree .mrow { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 5px; }
+  .mtree .mrow:hover { background: color-mix(in srgb, var(--muted) 10%, transparent); }
+  .mtree .mname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .wopts { grid-column: 1 / -1; display: grid; gap: 6px; }
   .wopts[hidden] { display: none; }
   .wopts label { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
   .colorpick { display: flex; gap: 8px; align-items: center; }
   .colorpick[hidden] { display: none; }
-  .colorpick input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .colorpick input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bw-surface); }
   .wopts input { margin-top: 3px; }
   .dlg-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .dlg-actions .danger { margin-left: auto; color: var(--danger); }
@@ -242,7 +283,7 @@
   .webpages { margin: 0 0 16px; }
   .webpages h3 { font: 600 14px/1.3 var(--font-display); margin: 0 0 6px; }
   .webpages ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
-  .plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bw-surface); }
   .plist li { padding: 12px 14px; border-top: 1px solid var(--line); }
   .plist li:first-child { border-top: 0; }
   .prow { display: flex; gap: 12px; align-items: center; }
@@ -256,13 +297,13 @@
   .pinfo strong { display: block; }
   .pinfo .meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }   /* umbrechen statt abschneiden */
   .pinfo .err { color: var(--danger); font-size: 12.5px; }
-  .confirm { margin: 10px 0 0 48px; padding: 10px 12px; border-radius: 8px; background: #FBEDEC; }
+  .confirm { margin: 10px 0 0 48px; padding: 10px 12px; border-radius: 8px; background: var(--bw-danger-soft); }
   .confirm p { margin: 0 0 8px; }
   .confirm label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   body.filedrag::after {
     content: "Plugin-Datei hier loslassen zum Importieren"; position: fixed; inset: 12px; z-index: 100; pointer-events: none;
     display: grid; place-items: center; border: 2px dashed var(--led); border-radius: 16px;
-    background: rgba(232,234,237,.82); font: 600 18px var(--font-display); color: var(--ink);
+    background: var(--bw-overlay); font: 600 18px var(--font-display); color: var(--ink);
   }
 
   @media (max-width: 860px) {
@@ -312,7 +353,7 @@
 <footer id="plugins"></footer>
 
 <div class="menu" id="menu" hidden role="menu"></div>
-<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp,.ico,.svg" hidden>
+<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.gif,.bmp,.ico,.svg,.xml" hidden>
 <input type="file" id="pluginFile" accept=".streamDeckPlugin,.zip" multiple hidden>
 
 <dialog class="plugins" id="updateDlg" aria-labelledby="updateDlgTitle">
@@ -341,6 +382,7 @@
     <button class="btn" id="deckDlgClose">Schließen</button>
   </div>
   <div class="dlg-body">
+    <div class="deckcols">
     <form class="deckform" id="deckForm" novalidate>
       <label for="dName">Name</label><input id="dName" maxlength="60" autocomplete="off">
       <label for="dCopy" id="dCopyLabel">Kopie von</label>
@@ -353,16 +395,16 @@
       <label for="dRows">Zeilen</label><input id="dRows" type="number" min="1" step="1">
       <label for="dCols">Spalten</label><input id="dCols" type="number" min="1" step="1">
       <label for="dSize">Tastengröße (px)</label><input id="dSize" type="number" step="1">
-      <label for="dFrame">Buttonrahmen anzeigen</label>
-      <select id="dFrame">
-        <option value="all">Rahmen bei allen Buttons</option>
-        <option value="defined">Rahmen nur bei definierten Buttons</option>
-        <option value="none">kein Rahmen</option>
-      </select>
-      <label for="dFrameColor">Rahmenfarbe</label>
-      <span class="colorpick"><input type="color" id="dFrameColor" value="#5a5a5a"> <button type="button" class="btn" id="dFrameColorReset">Standard</button></span>
-      <label for="dKeyColor">Buttonfarbe</label>
-      <span class="colorpick"><input type="color" id="dKeyColor" value="#000000"> <button type="button" class="btn" id="dKeyColorReset">Schwarz</button></span>
+      <div id="dPadArea" hidden aria-live="polite">
+        <b id="dPadTitle">Runde Tasten</b>
+        <span id="dPadInfo"></span>
+        <div class="padbtns">
+          <button type="button" class="btn" id="dPadRec">Tasten aufzeichnen</button>
+          <button type="button" class="btn primary" id="dPadDone" hidden>Fertig</button>
+          <button type="button" class="btn" id="dPadCancel" hidden>Abbrechen</button>
+        </div>
+        <p class="note">Aufzeichnen: Das Tablet wird leer. Hand auflegen – jeder Finger wird eine Taste; weitere Tasten durch zusätzliches Tippen, Tippen auf einen Punkt entfernt ihn. Danach hier „Fertig“ klicken. Verschieben, Größe ändern, Löschen und einzelne Tasten hinzufügen in der Tastenansicht (Ziehen, Griff unten rechts, Rechtsklick, Doppelklick auf eine freie Stelle).</p>
+      </div>
       <label for="dColor" id="dColorLabel">Hintergrundfarbe</label>
       <span class="colorpick" id="dColorRow"><input type="color" id="dColor" value="#000000"> <button type="button" class="btn" id="dColorReset">Schwarz</button></span>
       <p class="note" id="dLimit" role="status"></p>
@@ -383,6 +425,34 @@
         <p class="note">Verschieben am Griffbalken. Beim Loslassen dockt das Deck am nächsten Bildschirmrand an, mit gedrückter Umschalttaste bleibt es frei stehen.</p>
       </div>
     </form>
+    <div class="deckright">
+    <section class="menutree" id="dMenus" aria-labelledby="dMenusTitle" hidden>
+      <h3 id="dMenusTitle">Menüs</h3>
+      <ul class="mtree" id="dMenuList" role="tree" aria-labelledby="dMenusTitle"></ul>
+    </section>
+    <section class="menulook" id="dLook" aria-labelledby="dLookTitle">
+      <h3 id="dLookTitle">Tasten</h3>
+      <div class="lookform">
+        <label for="dMode" id="dModeLabel">Menü-Modus</label>
+        <select id="dMode">
+          <option value="">Standard</option>
+          <option value="game">Game-Modus</option>
+          <option value="game-extended">Erweiterter Game-Modus</option>
+        </select>
+        <label for="dFrame">Buttonrahmen anzeigen</label>
+        <select id="dFrame">
+          <option value="all">Rahmen bei allen Buttons</option>
+          <option value="defined">Rahmen nur bei definierten Buttons</option>
+          <option value="none">kein Rahmen</option>
+        </select>
+        <label for="dFrameColor">Rahmenfarbe</label>
+        <span class="colorpick"><input type="color" id="dFrameColor" value="#5a5a5a"> <button type="button" class="btn" id="dFrameColorReset">Standard</button></span>
+        <label for="dKeyColor">Buttonfarbe</label>
+        <span class="colorpick"><input type="color" id="dKeyColor" value="#000000"> <button type="button" class="btn" id="dKeyColorReset">Schwarz</button></span>
+      </div>
+    </section>
+    </div>
+    </div>
     <div class="msg" id="deckMsg" role="status"></div>
     <div class="dlg-actions">
       <button class="btn primary" id="deckSave">Speichern</button>
@@ -404,8 +474,10 @@
       <button class="btn" id="progBrowse">Andere .exe auswählen …</button>
     </div>
   </div>
-</dialog>
-
+</dialog>
+
+
+
 <dialog class="plugins colordlg" id="colorDlg" aria-labelledby="colorDlgTitle">
   <div class="dlg-head">
     <h2 id="colorDlgTitle">Farbe wählen</h2>
@@ -518,6 +590,8 @@ function keyOf(pos) { return S.keys[pos - 1]; }
 // ------------------------------------------------------------ Gerät
 function renderDeck() {
   const grid = $("#grid");
+  if (S.pads) return renderPads(grid);
+  if (grid.classList.contains("padboard")) { setPadZoom(1); grid.classList.remove("padboard"); grid.replaceChildren(); grid.style.removeProperty("--ar"); delete grid.dataset.deck; }
   grid.style.gridTemplateColumns = `repeat(${S.deck.cols}, var(--key))`;
   // Große Decks verkleinert anzeigen, damit sie neben die Einstellungen passen
   if (S.deck.cols > 5 || S.deck.rows > 3)
@@ -556,6 +630,144 @@ function renderDeck() {
     b.querySelector(".badge")?.remove();
     if (k.missing) b.append(h("span", { class: "badge" }, "Plugin fehlt"));
   }
+}
+
+// Zoom der Fläche mit den runden Tasten: Strg + Mausrad (zum Mauszeiger hin), Strg + 0 = zurücksetzen
+let padZoom = 1, padBase = null;
+function setPadZoom(z, cx, cy) {
+  const grid = $("#grid"), box = grid.parentElement;
+  z = Math.round(Math.min(4, Math.max(0.3, z)) * 100) / 100;
+  if (Math.abs(z - 1) < 0.08) z = 1;   // 100 % rastet ein
+  if (z === padZoom) return;
+  const r = grid.getBoundingClientRect();
+  const fx = cx != null ? (cx - r.left) / r.width : .5, fy = cy != null ? (cy - r.top) / r.height : .5;
+  const bx = cx != null ? cx - box.getBoundingClientRect().left : box.clientWidth / 2, by = cy != null ? cy - box.getBoundingClientRect().top : box.clientHeight / 2;
+  // Größe bei 100 % merken: der Rahmen behält sie, nur die Fläche darin wird größer (scrollbar)
+  if (padZoom === 1) { padBase = { w: r.width, bw: box.getBoundingClientRect().width, bh: box.getBoundingClientRect().height }; }
+  padZoom = z;
+  if (z > 1 && padBase) {
+    box.style.width = padBase.bw + "px"; box.style.height = padBase.bh + "px";
+    grid.style.width = padBase.w * z + "px";
+  } else if (z < 1 && padBase) {
+    box.style.width = box.style.height = "";
+    grid.style.width = padBase.w * z + "px"; grid.style.minWidth = "0";
+  } else { box.style.width = box.style.height = grid.style.width = grid.style.minWidth = ""; }
+  grid.classList.toggle("zoomed", z > 1);
+  const n = grid.getBoundingClientRect();
+  box.scrollLeft = fx * n.width - bx; box.scrollTop = fy * n.height - by;
+  grid.title = z > 1 ? `Zoom ${Math.round(z * 100)} % – Strg + 0 setzt zurück` : "";
+}
+$("#grid").addEventListener("wheel", e => {
+  if (!e.ctrlKey || !$("#grid").classList.contains("padboard")) return;
+  e.preventDefault();
+  setPadZoom(padZoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY);
+}, { passive: false });
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && (e.key === "0") && $("#grid").classList.contains("padboard") && !e.target.closest?.("input, textarea, select, dialog")) { e.preventDefault(); setPadZoom(1); }
+});
+
+/** Erweiterter Game-Modus: runde Tasten an den aufgezeichneten Stellen; ziehen = verschieben, Griff = Größe. */
+function renderPads(grid) {
+  const t = S.deck.tablet || {};
+  let w = t.w || 1600, hgt = t.h || 1000;
+  if ((S.deck.orientation === "landscape" && hgt > w) || (S.deck.orientation === "portrait" && w > hgt)) [w, hgt] = [hgt, w];
+  grid.classList.add("padboard");
+  grid.style.removeProperty("--key"); grid.style.gridTemplateColumns = "";
+  grid.style.setProperty("--ar", `${w} / ${hgt}`);
+  const sig = S.deck.id + "|" + S.page + "|" + S.pads.map(p => `${p.pos}:${p.x}:${p.y}:${p.r}`).join(",");
+  if (grid.dataset.deck !== sig) {
+    grid.dataset.deck = sig;
+    const nodes = S.pads.map(p => {
+      const b = h("button", { class: "key", "data-pos": p.pos, role: "gridcell" }, h("img", { alt: "" }), h("span", { class: "padnum" }, String(p.pos)), h("span", { class: "grip", title: "Größe ändern" }));
+      placePad(b, p, w, hgt);
+      b.addEventListener("dblclick", () => activate(p.pos));
+      b.addEventListener("contextmenu", e => { e.preventDefault(); select(p.pos); openMenu(p.pos, e.clientX, e.clientY); });
+      b.addEventListener("pointerdown", e => padDrag(e, b, p, w, hgt));
+      b.addEventListener("keydown", e => {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = b.getBoundingClientRect(); select(p.pos); openMenu(p.pos, r.left + 20, r.top + 20); }
+        if (e.key === "Delete") { e.preventDefault(); padDelete(p.pos); }
+      });
+      return b;
+    });
+    grid.replaceChildren(...nodes);
+    if (!grid.dataset.addHook) {
+      // Freie Stelle: Rechtsklick → „Runde Taste hier hinzufügen“, Doppelklick fügt direkt hinzu
+      grid.dataset.addHook = "1";
+      const at = e => { const r = grid.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+      grid.addEventListener("contextmenu", e => {
+        if (!S.pads || e.target.closest(".key")) return;
+        e.preventDefault();
+        const p = at(e);
+        menu.replaceChildren(mi("Runde Taste hier hinzufügen", { run: () => padAdd(p.x, p.y) }));
+        menu.hidden = false;
+        const m = menu.getBoundingClientRect();
+        menu.style.left = Math.min(e.clientX, innerWidth - m.width - 8) + "px";
+        menu.style.top = Math.min(e.clientY, innerHeight - m.height - 8) + "px";
+        menu.querySelector(".mi")?.focus();
+      });
+      grid.addEventListener("dblclick", e => { if (S.pads && !e.target.closest(".key")) { const p = at(e); padAdd(p.x, p.y); } });
+    }
+    if (!nodes.length) grid.append(h("div", { class: "padempty" }, "Noch keine runden Tasten. Im Menü „Deck …“ aufzeichnen oder hier doppelklicken bzw. Rechtsklick → „Runde Taste hier hinzufügen“."));
+  }
+  for (const b of grid.querySelectorAll(".key")) {
+    const pos = +b.dataset.pos, k = keyOf(pos); if (!k) continue;
+    const img = b.querySelector("img");
+    const src = `/img/key/${pos}?v=${k.version}&p=${encodeURIComponent(S.page)}&${dq()}`;
+    if (img.getAttribute("src") !== src) img.src = src;
+    b.classList.toggle("selected", pos === selected);
+    b.setAttribute("aria-label", `Runde Taste ${pos}: ${describe(k)}`);
+    b.querySelector(".badge")?.remove();
+    if (k.missing) b.append(h("span", { class: "badge" }, "Plugin fehlt"));
+  }
+}
+function placePad(b, p, w, hgt) {
+  const d = 2 * p.r * Math.min(w, hgt);         // Durchmesser in Tablet-Pixeln
+  b.style.left = p.x * 100 + "%"; b.style.top = p.y * 100 + "%";
+  b.style.width = d / w * 100 + "%"; b.style.aspectRatio = "1";
+}
+function padDrag(e, b, p, w, hgt) {
+  if (e.button !== 0) return;
+  const board = b.parentElement.getBoundingClientRect();
+  const resize = e.target.classList.contains("grip");
+  const start = { x: e.clientX, y: e.clientY, px: p.x, py: p.y, r: p.r };
+  let moved = false;
+  b.setPointerCapture(e.pointerId);
+  const move = ev => {
+    const dx = (ev.clientX - start.x) / board.width, dy = (ev.clientY - start.y) / board.height;
+    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+    moved = true; b.classList.add("dragging");
+    if (resize) {
+      // Radius aus dem Abstand zum Mittelpunkt (in Tablet-Pixeln, bezogen auf die kürzere Seite)
+      const cx = board.left + p.x * board.width, cy = board.top + p.y * board.height;
+      const dist = Math.hypot(ev.clientX - cx, ev.clientY - cy) / Math.SQRT2 * (w / board.width);
+      p.r = Math.min(0.4, Math.max(0.02, dist / Math.min(w, hgt)));
+    } else { p.x = Math.min(1, Math.max(0, start.px + dx)); p.y = Math.min(1, Math.max(0, start.py + dy)); }
+    placePad(b, p, w, hgt);
+  };
+  const up = async () => {
+    b.removeEventListener("pointermove", move); b.removeEventListener("pointerup", up); b.removeEventListener("pointercancel", up);
+    b.classList.remove("dragging");
+    if (!moved) { select(p.pos); return; }
+    try { S = await api("/api/pad/update", { pos: p.pos, x: p.x, y: p.y, r: p.r }); } catch (err) { console.warn(err.message); }
+    selected = p.pos; render();
+  };
+  b.addEventListener("pointermove", move); b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
+}
+async function padResize(pos, f) {
+  const p = S.pads?.find(x => x.pos === pos); if (!p) return;
+  S = await api("/api/pad/update", { pos, r: Math.min(0.4, Math.max(0.02, p.r * f)) }); selected = pos; render();
+}
+async function padAdd(x, y) {
+  // Gleiche Größe wie die übrigen Tasten (Durchschnitt), sonst Standard
+  const r = S.pads?.length ? S.pads.reduce((a, p) => a + p.r, 0) / S.pads.length : undefined;
+  try {
+    const before = new Set(S.pads.map(p => p.pos));
+    S = await api("/api/pad/update", { add: true, x, y, r });
+    selected = S.pads?.find(p => !before.has(p.pos))?.pos ?? selected; render();
+  } catch (e) { alert(e.message); }
+}
+async function padDelete(pos) {
+  S = await api("/api/pad/update", { pos, delete: true }); if (selected === pos) selected = null; render();
 }
 
 function describe(k) {
@@ -935,22 +1147,42 @@ function renderPanel() {
     const rec = h("input", { type: "text", class: "recorder", value: spec.action.keys ?? "", placeholder: "Klicken und Tasten drücken" });
     rec.addEventListener("focus", () => rec.classList.add("listening"));
     rec.addEventListener("blur", () => rec.classList.remove("listening"));
+    // Gehaltene Sondertasten (nach e.code, mit Seite). Allein gedrückt und losgelassen → werden selbst das Kürzel.
+    const held = new Set(); let other = false;
+    const take = combo => { rec.value = combo; spec.action.keys = combo; saveSoon(pos, spec, 200); };
     rec.addEventListener("keydown", e => {
-      if (e.key === "Tab") return;
-      e.preventDefault();
-      const combo = comboOf(e);
-      if (combo) { rec.value = combo; spec.action.keys = combo; saveSoon(pos, spec, 200); }
+      e.preventDefault();                        // auch Tab, Alt, Win: nicht an Fenster/Browser weitergeben
+      if (MOD_CODES[e.code]) { held.add(e.code); return; }
+      other = true;
+      const combo = comboOf(e, held);
+      if (combo) take(combo);
     });
+    rec.addEventListener("keyup", e => {
+      e.preventDefault();
+      if (MOD_CODES[e.code]) {
+        if (!other && held.size) {
+          let codes = [...held];
+          if (codes.includes("AltRight")) codes = codes.filter(c => c !== "ControlLeft");   // AltGr meldet zusätzlich Strg links
+          take(codes.map(c => MOD_CODES[c]).join("+"));
+        }
+        held.delete(e.code);
+      }
+      if (!held.size) other = false;
+    });
+    rec.addEventListener("blur", () => { held.clear(); other = false; });
     rec.addEventListener("input", () => { spec.action.keys = rec.value.trim(); saveSoon(pos, spec); });
     // Wiederholen: gedrückt halten wiederholt den Shortcut wie die Tastatur (Verzögerung/Rate aus Windows)
     const rep = h("input", { type: "checkbox", id: "hkRepeat" });
     rep.checked = spec.action.repeat === true;
     rep.addEventListener("change", () => { if (rep.checked) spec.action.repeat = true; else delete spec.action.repeat; save(pos, spec); });
+    // Erweiterter Game-Modus: Tasten werden gehalten, solange der Finger liegt – „Wiederholen“ gibt es dort nicht
+    const ext = S.pageMode === "game-extended";
     const row = h("div", { style: "display:flex; gap:12px; align-items:center" }, rec,
-      h("label", { for: "hkRepeat", style: "display:flex; gap:6px; align-items:center; white-space:nowrap; cursor:pointer" }, rep, "Wiederholen"));
+      ...(ext ? [] : [h("label", { for: "hkRepeat", style: "display:flex; gap:6px; align-items:center; white-space:nowrap; cursor:pointer" }, rep, "Wiederholen")]));
     rec.style.flex = "1";
     pane.append(field("Shortcut", row, "Ins Feld klicken und die Kombination drücken. Was Windows abfängt (z. B. Win+L), hier eintippen: win+l, ctrl+shift+m, f13, play_pause … "
-      + "„Wiederholen“: gedrückt halten wiederholt den Shortcut so schnell wie die Tastatur (Windows-Einstellung, beim Start von BullDeck gelesen)."));
+      + (ext ? "Im erweiterten Game-Modus bleibt der Shortcut gedrückt, solange der Finger auf der Taste liegt."
+             : "„Wiederholen“: gedrückt halten wiederholt den Shortcut so schnell wie die Tastatur (Windows-Einstellung, beim Start von BullDeck gelesen).")));
   } else if (t === "page") {
     const open = h("button", { class: "btn primary", onclick: () => activate(pos) }, `„${spec.action.page}“ öffnen`);
     pane.append(h("div", { class: "field" }, h("label", {}, "Untermenü"), h("div", { class: "row" }, open),
@@ -1093,18 +1325,25 @@ async function loadInspector(pos, context, side) {
   side.append(frame);
 }
 
-function comboOf(e) {
+// Sondertasten nach e.code → Name in BullDeck (allein gedrückt mit Seite)
+const MOD_CODES = { ControlLeft: "lctrl", ControlRight: "rctrl", ShiftLeft: "lshift", ShiftRight: "rshift",
+  AltLeft: "alt", AltRight: "altgr", MetaLeft: "win", MetaRight: "rwin", OSLeft: "win", OSRight: "rwin" };
+function comboOf(e, held) {
   const map = {
     Control: null, Shift: null, Alt: null, Meta: null, AltGraph: null,
     " ": "space", Enter: "enter", Escape: "esc", Tab: "tab", Backspace: "backspace", Delete: "del", Insert: "insert",
     Home: "home", End: "end", PageUp: "pgup", PageDown: "pgdn", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-    PrintScreen: "printscreen", Pause: "pause", CapsLock: "capslock",
+    PrintScreen: "printscreen", Pause: "pause", CapsLock: "capslock", ContextMenu: "apps",
     MediaPlayPause: "play_pause", MediaTrackNext: "next", MediaTrackPrevious: "prev", MediaStop: "stop",
     AudioVolumeMute: "mute", AudioVolumeUp: "vol_up", AudioVolumeDown: "vol_down",
   };
   let key = e.key in map ? map[e.key] : /^F\d{1,2}$/.test(e.key) ? e.key.toLowerCase()
-          : e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : e.code.startsWith("Digit") ? e.code.slice(5) : e.key.length === 1 ? e.key.toLowerCase() : null;
-  const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "win"].filter(Boolean);
+          : ({ CapsLock: "capslock", Tab: "tab", ContextMenu: "apps" })[e.code]
+          ?? (e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : e.code.startsWith("Digit") ? e.code.slice(5) : e.key.length === 1 ? e.key.toLowerCase() : null);
+  // AltGr (Windows meldet Strg + Alt): als „altgr“ statt „ctrl+alt“
+  const altgr = held?.has("AltRight") || e.getModifierState?.("AltGraph");
+  const mods = altgr ? ["altgr", e.shiftKey && "shift"].filter(Boolean)
+    : [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "win"].filter(Boolean);
   if (!key) return null;
   return [...mods, key].join("+");
 }
@@ -1278,6 +1517,10 @@ function openMenu(pos, x, y) {
   const abc = (a, b) => a.localeCompare(b, "de", { sensitivity: "base" });
   standard.sort((a, b) => abc(a.textContent, b.textContent));
   const items = [mi("Standard", { sub: standard })];
+  if (S.pads?.some(p => p.pos === pos)) items.push(
+    mi("Runde Taste größer", { run: () => padResize(pos, 1.15) }),
+    mi("Runde Taste kleiner", { run: () => padResize(pos, 1 / 1.15) }),
+    mi("Runde Taste löschen", { run: () => padDelete(pos) }));
   const plugins = S.plugins.filter(p => p.actions.length && !p.disabled);
   if (plugins.length) items.push(h("div", { class: "sep" }));
   for (const p of plugins)
@@ -1365,6 +1608,7 @@ function openDeckDlg(mode) {
   $("#dColor").value = (win.color || "#000000").toLowerCase();
   $("#dOrient").value = mode === "new" ? "landscape" : (d.orientation ?? "");
   fillTablets(d);
+  renderMenus(mode === "new" ? null : d);
   showWinOpts();
   $("#deckSave").textContent = mode === "new" ? "Deck anlegen" : "Speichern";
   $("#deckMsg").textContent = ""; $("#deckMsg").className = "msg";
@@ -1372,6 +1616,92 @@ function openDeckDlg(mode) {
   $("#deckDlg").showModal();
   $("#dName").focus();
 }
+
+/** Menübaum (nur Tablet-Decks): Hauptmenü und Untermenüs, je Menü ein Tastenmodus (Standard / Game / erweitert). */
+function renderMenus(d) {
+  const box = $("#dMenus"), list = $("#dMenuList");
+  const menus = d ? d.menus || [] : [];
+  box.hidden = !menus.length;
+  const item = (m, level) => {
+    const li = h("li", { role: "treeitem", "aria-level": String(level), ...(m.children?.length ? { "aria-expanded": "true" } : {}) },
+      h("div", { class: "mrow", "data-page": m.page },
+        h("button", { type: "button", class: "mname", title: m.page }, m.title)));
+    if (m.children?.length) li.append(h("ul", { role: "group" }, ...m.children.map(c => item(c, level + 1))));
+    return li;
+  };
+  list.replaceChildren(...menus.map(m => item(m, 1)));
+  padDeck = d;
+  const flat = []; const walk = ms => ms.forEach(m => { flat.push(m); walk(m.children || []); }); walk(menus);
+  padMenus = flat;
+  padPage = flat.some(m => m.page === S.page) ? S.page : flat[0]?.page ?? null;
+  // Rahmen, Farben und Modus je Menü – bearbeitet im Bereich unter dem Baum, gespeichert mit „Speichern“
+  menuLooks = Object.fromEntries(flat.map(m => [m.page, { mode: m.mode || "", frame: m.frame || "none",
+    frameColor: (m.frameColor || "#5A5A5A").toLowerCase(), keyColor: (m.keyColor || "#000000").toLowerCase() }]));
+  list.querySelectorAll(".mrow").forEach(r =>
+    r.querySelector(".mname").addEventListener("click", () => { padPage = r.dataset.page; showLook(); showPadArea(); }));
+  showLook();
+  showPadArea();
+}
+
+// ------------------------------------------------------------ Bereich „Tasten“: Modus, Rahmen und Farben des gewählten Menüs
+let menuLooks = null;
+const lookOf = () => (menuLooks && padPage != null ? menuLooks[padPage] : null);
+function showLook() {
+  const lk = lookOf();
+  const m = padMenus.find(x => x.page === padPage);
+  $("#dLookTitle").textContent = lk ? `Tasten im Menü „${m?.title ?? padPage}“` : "Tasten";
+  // Menü-Modus gibt es nur bei Tablet-Decks
+  const modeOk = !!lk && padDeck?.type === "tablet";
+  $("#dMode").hidden = $("#dModeLabel").hidden = !modeOk;
+  if (!lk) return;
+  $("#dMode").value = lk.mode; $("#dFrame").value = lk.frame;
+  $("#dFrameColor").value = lk.frameColor; $("#dKeyColor").value = lk.keyColor;
+}
+function setLook(k, v) { const lk = lookOf(); if (lk) lk[k] = v; }
+$("#dMode").addEventListener("change", e => { setLook("mode", e.target.value); showPadArea(); });
+$("#dFrame").addEventListener("change", e => setLook("frame", e.target.value));
+$("#dFrameColor").addEventListener("input", e => setLook("frameColor", e.target.value));
+$("#dKeyColor").addEventListener("input", e => setLook("keyColor", e.target.value));
+
+// ------------------------------------------------------------ Erweiterter Game-Modus: Aufnahme im Deck-Dialog
+let padDeck = null, padMenus = [], padPage = null;
+function showPadArea() {
+  const rows = $("#dMenuList").querySelectorAll(".mrow");
+  let mode = "";
+  rows.forEach(r => { const cur = r.dataset.page === padPage; r.classList.toggle("cur", cur); r.querySelector(".mname").setAttribute("aria-current", cur ? "true" : "false"); });
+  if (padDeck?.type === "tablet") mode = lookOf()?.mode ?? "";
+  const ext = !!padDeck && mode === "game-extended";
+  // Statt Zeilen/Spalten/Tastengröße ein eigener Bereich für die runden Tasten dieses Menüs
+  for (const id of ["dRows", "dCols", "dSize"]) { $("#" + id).hidden = ext; $(`label[for=${id}]`).hidden = ext; }
+  $("#dPadArea").hidden = !ext;
+  if (!ext) return;
+  const m = padMenus.find(x => x.page === padPage);
+  const rec = S.recording;
+  const running = rec && rec.page === padPage && curDeck === padDeck.id;
+  $("#dPadTitle").textContent = `Runde Tasten – ${m?.title ?? padPage}`;
+  $("#dPadInfo").textContent = running ? `Aufnahme läuft … ${rec.count} ${rec.count === 1 ? "Punkt" : "Punkte"} erfasst.`
+    : `${m?.pads ?? 0} runde Tasten (höchstens ${padDeck.rows * padDeck.cols}).`;
+  $("#dPadRec").hidden = !!running; $("#dPadDone").hidden = $("#dPadCancel").hidden = !running;
+  $("#dPadRec").textContent = m?.pads ? "Neu aufzeichnen" : "Tasten aufzeichnen";
+  $("#dPadRec").disabled = !padDeck.connected || curDeck !== padDeck.id;
+  $("#dPadRec").title = !padDeck.connected ? "Das Tablet ist nicht verbunden." : curDeck !== padDeck.id ? "Dieses Deck zuerst oben auswählen." : "";
+}
+async function padRecord(action) {
+  try {
+    S = await api("/api/pad/record", { page: padPage, action });
+    if (action === "stop") {
+      const m = padMenus.find(x => x.page === padPage);
+      if (m) { m.mode = "game-extended"; m.pads = (S.deck.menus ? flatMenus(S.deck.menus).find(x => x.page === padPage)?.pads : null) ?? m.pads; }
+      $("#deckMsg").textContent = "Runde Tasten gespeichert."; $("#deckMsg").className = "msg ok";
+    }
+    showPadArea(); render();
+  } catch (e) { $("#deckMsg").textContent = e.message; $("#deckMsg").className = "msg err"; }
+}
+const flatMenus = ms => ms.flatMap(m => [m, ...flatMenus(m.children || [])]);
+$("#dPadRec").addEventListener("click", () => padRecord("start"));
+$("#dPadDone").addEventListener("click", () => padRecord("stop"));
+$("#dPadCancel").addEventListener("click", () => padRecord("cancel"));
+$("#deckDlg").addEventListener("close", () => { if (S?.recording) api("/api/pad/record", { page: S.recording.page, action: "cancel" }).then(s => { S = s; render(); }).catch(() => {}); });
 
 /** Auswahl des Tablets: verbundene Tablets und das bisher zugeordnete. */
 function fillTablets(d) {
@@ -1401,8 +1731,8 @@ function showWinOpts() {
 }
 $("#dType").addEventListener("change", showWinOpts);
 $("#dColorReset").addEventListener("click", () => { $("#dColor").value = "#000000"; });
-$("#dKeyColorReset").addEventListener("click", () => { $("#dKeyColor").value = "#000000"; });
-$("#dFrameColorReset").addEventListener("click", () => { $("#dFrameColor").value = "#5a5a5a"; });
+$("#dKeyColorReset").addEventListener("click", () => { $("#dKeyColor").value = "#000000"; setLook("keyColor", "#000000"); });
+$("#dFrameColorReset").addEventListener("click", () => { $("#dFrameColor").value = "#5a5a5a"; setLook("frameColor", "#5a5a5a"); });
 // Beim Kopieren Raster und Tastengröße des Vorbilds vorschlagen
 $("#dCopy").addEventListener("change", () => {
   const src = S.decks.find(x => x.id === $("#dCopy").value);
@@ -1608,6 +1938,12 @@ $("#deckSave").addEventListener("click", async () => {
   const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value, frame: $("#dFrame").value, frameColor: $("#dFrameColor").value, keyColor: $("#dKeyColor").value,
     window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked, color: $("#dColor").value },
     tablet: $("#dTablet").value, orientation: $("#dOrient").value };
+  if (deckDlgMode === "edit" && menuLooks) {
+    // Rahmen und Farben je Menü statt für das ganze Deck
+    delete data.frame; delete data.frameColor; delete data.keyColor;
+    data.pageLooks = Object.fromEntries(Object.entries(menuLooks).map(([p, l]) => [p, { frame: l.frame, frameColor: l.frameColor, keyColor: l.keyColor }]));
+    if (S.deck.type === "tablet") data.pageModes = Object.fromEntries(Object.entries(menuLooks).map(([p, l]) => [p, l.mode]));
+  }
   try {
     if (deckDlgMode === "new") {
       S = await api("/api/deck/create", { ...data, type: $("#dType").value, copyFrom: $("#dCopy").value });
@@ -1661,6 +1997,11 @@ function connect() {
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.event === "rasterize") rasterize(m.id, m.svg);
+    else if (m.event === "press") {
+      if (S && m.deck === curDeck && m.page === S.page)
+        $("#grid").querySelector(`.key[data-pos="${m.pos}"]`)?.classList.toggle("lit", !!m.down);
+    }
+    else if (m.event === "record") { if (S && m.deck === curDeck) { S.recording = { ...(S.recording || {}), count: m.count }; if ($("#deckDlg").open) showPadArea(); } }
     else if (m.event === "page") { if (S && (m.deck ?? "fifine") === curDeck && m.page !== S.page) selected = null; reloadSoon(); }
     else reloadSoon();
   };

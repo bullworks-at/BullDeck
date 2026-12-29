@@ -20,6 +20,11 @@ public static class Input
     struct INPUT { public uint type; public UNION u; }
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint mapType);
+    const uint MAPVK_VK_TO_VSC_EX = 4;
+
+    /// <summary>Haltezeit im Spielmodus (ms): so lange bleibt eine Taste gedrückt, damit Spiele sie sicher erkennen.</summary>
+    public static int GameHoldMs = 40;
     [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out uint value, uint winIni);
@@ -60,9 +65,12 @@ public static class Input
         ["printscreen"] = 0x2C, ["druck"] = 0x2C, ["pause"] = 0x13, ["capslock"] = 0x14,
         ["play_pause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["stop"] = 0xB2,
         ["mute"] = 0xAD, ["vol_down"] = 0xAE, ["vol_up"] = 0xAF,
+        // Linke/rechte Sondertasten einzeln (z. B. für Spiele), Kontextmenü-Taste
+        ["lctrl"] = 0xA2, ["rctrl"] = 0xA3, ["lshift"] = 0xA0, ["rshift"] = 0xA1, ["lalt"] = 0xA4, ["ralt"] = 0xA5,
+        ["lwin"] = 0x5B, ["rwin"] = 0x5C, ["apps"] = 0x5D, ["menu"] = 0x5D, ["kontextmenue"] = 0x5D,
     };
     static readonly HashSet<ushort> Extended =
-        [0x5B, 0xA5, 0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2C, 0xB3, 0xB0, 0xB1, 0xB2, 0xAD, 0xAE, 0xAF];
+        [0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2C, 0xB3, 0xB0, 0xB1, 0xB2, 0xAD, 0xAE, 0xAF];
 
     public static ushort ParseKey(string name)
     {
@@ -94,13 +102,56 @@ public static class Input
             Log.Warn("SendInput wurde blockiert (z. B. Fenster mit Admin-Rechten im Vordergrund)");
     }
 
-    /// <summary>Kombination wie "ctrl+shift+m" drücken und loslassen.</summary>
-    public static void Combo(string combo)
+    /// <summary>
+    /// Kombination wie "ctrl+shift+m" drücken und loslassen.
+    /// <paramref name="game"/> = Spielmodus (Menü „für Games“): mit Scancode und kurzer Haltezeit senden,
+    /// weil Spiele die Tastatur oft direkt lesen (DirectInput/Raw Input) und nur den Scancode beachten.
+    /// </summary>
+    public static void Combo(string combo, bool game = false)
     {
+        if (game) { GameCombo(combo); return; }
         var keys = combo.Split('+', StringSplitOptions.RemoveEmptyEntries).Select(ParseKey).ToList();
         var l = keys.Select(k => Key(k, false)).ToList();
         l.AddRange(Enumerable.Reverse(keys).Select(k => Key(k, true)));
         Send(l);
+    }
+
+    /// <summary>Taste mit Scancode (aus dem aktuellen Tastaturlayout); ohne Scancode (z. B. Medientasten) wie bisher.</summary>
+    static INPUT GameKey(ushort vk, bool up)
+    {
+        var sc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+        if ((sc & 0xFF) == 0) return Key(vk, up);
+        var ext = (sc & 0xFF00) is 0xE000 or 0xE100 || Extended.Contains(vk);
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            u = new UNION { k = new KEYBDINPUT { wVk = vk, wScan = (ushort)(sc & 0xFF),
+                dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0) | (ext ? KEYEVENTF_EXTENDEDKEY : 0) } },
+        };
+    }
+
+    /// <summary>Spielmodus, Taste halten: alle Tasten der Kombination drücken (mit Scancode) und gedrückt lassen.</summary>
+    public static void GameDown(string combo)
+    {
+        foreach (var k in combo.Split('+', StringSplitOptions.RemoveEmptyEntries).Select(ParseKey))
+        { Send([GameKey(k, false)]); Thread.Sleep(8); }
+    }
+
+    /// <summary>Spielmodus: gehaltene Tasten in umgekehrter Reihenfolge loslassen.</summary>
+    public static void GameUp(string combo)
+    {
+        foreach (var k in Enumerable.Reverse(combo.Split('+', StringSplitOptions.RemoveEmptyEntries).Select(ParseKey).ToList()))
+        { Send([GameKey(k, true)]); Thread.Sleep(8); }
+    }
+
+    static void GameCombo(string combo)
+    {
+        var keys = combo.Split('+', StringSplitOptions.RemoveEmptyEntries).Select(ParseKey).ToList();
+        if (keys.Count == 0) return;
+        // Tasten nacheinander drücken, halten, in umgekehrter Reihenfolge loslassen
+        foreach (var k in keys) { Send([GameKey(k, false)]); Thread.Sleep(8); }
+        Thread.Sleep(Math.Clamp(GameHoldMs, 10, 500));
+        foreach (var k in Enumerable.Reverse(keys)) { Send([GameKey(k, true)]); Thread.Sleep(8); }
     }
 
     /// <summary>Beliebigen Text (inkl. Umlaute) tippen.</summary>
