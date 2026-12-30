@@ -159,6 +159,15 @@ public sealed partial class DeckApp
                 { return HttpResponse.Json(new JsonObject { ["error"] = e.Message }.ToJsonString()); }
             case "/api/plugin/delete": return DeletePlugin(gv, body);
             case "/api/plugin/update": return UpdatePlugin(body, (string?)body["deck"]);
+            case "/api/plugin/catalog": return Catalog(body);
+            case "/api/plugin/install-catalog": return InstallFromCatalog(body, (string?)body["deck"]);
+            case "/api/plugin/catalog-page":
+            {
+                // nur die GitHub-Seite eines Plugins aus der Übersicht öffnen
+                if (_catalog.Find((string?)body["repo"] ?? "") is not { } ce) return HttpResponse.Text("Nicht in der Übersicht.", 404);
+                PluginHost.OpenUrl($"https://github.com/{ce.Repo}");
+                return HttpResponse.Json("{}");
+            }
             case "/api/plugin/enable":
             {
                 // {uuid, enabled}: Plugin aktivieren/deaktivieren – Tasten und Einstellungen bleiben erhalten
@@ -1084,6 +1093,38 @@ public sealed partial class DeckApp
     /// POST /api/plugin/update {uuid} – neue Version von GitHub laden (aus der wöchentlichen Prüfung) und
     /// wie beim Importieren einspielen: Tasten und Einstellungen bleiben.
     /// </summary>
+    readonly PluginCatalog _catalog = new();
+
+    /// <summary>
+    /// POST /api/plugin/catalog {refresh?} – öffentlich auf GitHub verfügbare BullWorks-Plugins, die noch nicht installiert sind
+    /// (Vergleich über das GitHub-Repository im Manifest-Feld „URL“).
+    /// </summary>
+    HttpResponse Catalog(JsonObject body)
+    {
+        List<PluginCatalog.Entry> all;
+        try { all = _catalog.GetAsync((bool?)body["refresh"] == true).GetAwaiter().GetResult(); }
+        catch (Exception e) { return HttpResponse.Text("Liste von GitHub nicht abrufbar: " + e.Message, 502); }
+        HashSet<string> installed;
+        lock (_sync) installed = new(Plugins.Plugins.Select(p => PluginUpdates.RepoOf(p.Url)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        var arr = new JsonArray();
+        foreach (var e in all.Where(e => !installed.Contains(e.Repo)))
+            arr.Add(new JsonObject { ["repo"] = e.Repo, ["title"] = e.Title, ["description"] = e.Description, ["version"] = e.Version, ["release"] = e.ReleaseUrl });
+        return HttpResponse.Json(new JsonObject { ["plugins"] = arr, ["total"] = all.Count }.ToJsonString());
+    }
+
+    /// <summary>POST /api/plugin/install-catalog {repo} – ein Plugin aus der Übersicht von GitHub laden und installieren.</summary>
+    HttpResponse InstallFromCatalog(JsonObject body, string? deck)
+    {
+        var repo = (string?)body["repo"] ?? "";
+        if (_catalog.Find(repo) is not { } e) return HttpResponse.Text("Dieses Plugin ist nicht in der Übersicht – bitte die Liste neu laden.", 404);
+        if (!PluginCatalog.TrustedAsset(e.AssetUrl, repo.Split('/').Last())) return HttpResponse.Text("Unerwartete Download-Adresse.", 400);
+        byte[] data;
+        try { data = PluginCatalog.DownloadAsync(e).GetAwaiter().GetResult(); }
+        catch (Exception ex) { return HttpResponse.Text($"Download von GitHub fehlgeschlagen: {ex.Message}", 502); }
+        Log.Info($"Plugin aus der Übersicht installieren: {e.Repo} {e.Version}");
+        return InstallPackage(data, e.AssetName, deck);
+    }
+
     HttpResponse UpdatePlugin(JsonObject body, string? deck)
     {
         var uuid = (string?)body["uuid"];

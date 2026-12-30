@@ -117,6 +117,8 @@ BullDeck sieht nur beim Start nach, und nur wenn die letzte Prüfung eine Woche 
 ## Plugins
 
 **Plugins verwalten** (unten rechts in der Oberfläche):
+
+- **Weitere BullWorks-Plugins …:** fragt auf Knopfdruck GitHub nach allen öffentlichen Plugins von `bullworks-at` (Repositorys `BullDeck-…` mit einem Release samt `.streamDeckPlugin`) und zeigt die, die noch nicht installiert sind – mit Version, Beschreibung, „Auf GitHub ansehen“ und **„Installieren“** je Plugin. Geladen wird nur aus genau diesen Repositorys. Die Liste wird 10 Minuten gemerkt; „Neu laden“ fragt sofort nach.
 - **Importieren:** Datei `.streamDeckPlugin` oder `.zip` wählen oder einfach ins Fenster ziehen. Das Plugin landet im Ordner `plugins` des Datenordners und startet sofort. Eine neuere Version ersetzt die vorhandene, belegte Tasten und ihre Einstellungen bleiben.
 - **Updates:** Beim Start, höchstens einmal pro Woche, sieht BullDeck bei jedem Plugin, das im Manifest unter `URL` ein GitHub-Repository angibt, im neuesten Release nach einer neueren `.streamDeckPlugin`-Datei. Gibt es eine, steht in „Plugins verwalten“ vor „Deaktivieren“ der Knopf **„Update x.y.z“**, und unten auf der Hauptseite ist das Plugin eingerahmt mit „Update verfügbar“. Installiert wird nur über diesen Knopf; Tasten und Einstellungen bleiben. Die zuletzt gefundene neueste Version merkt sich BullDeck bis zur nächsten Prüfung und zeigt sie in „Plugins verwalten“ neben der installierten Version. Der Plugin-Name ist ein Link zur Quelle.
 - **Löschen:** beendet das Plugin und löscht seinen Ordner; auf Wunsch werden die Tasten damit gleich geleert.

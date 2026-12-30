@@ -183,6 +183,10 @@
 
   /* Plugins verwalten */
   footer .manage { margin-left: auto; flex: none; }
+  .catalog { margin: 4px 0 18px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .catalog .cat-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+  .catalog h3 { margin: 4px 0; font-size: 15px; }
+  .catalog .pdesc { color: var(--muted); font-size: 13px; }
   dialog.plugins {
     width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line);
     border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(20,22,26,.5);
@@ -529,9 +533,15 @@
   <div class="dlg-body">
     <div class="dropzone" id="dropzone">
       <button class="btn primary" id="importBtn">Plugin importieren …</button>
+      <button class="btn" id="catalogBtn">Weitere BullWorks-Plugins …</button>
       <p>Datei <b>.streamDeckPlugin</b> oder <b>.zip</b> wählen oder hierher ziehen. Eine neuere Version ersetzt die vorhandene; die Tasten bleiben belegt.</p>
     </div>
     <div class="msg" id="pluginMsg" role="status"></div>
+    <section class="catalog" id="catalog" aria-labelledby="catalogTitle" hidden>
+      <div class="cat-head"><h3 id="catalogTitle">Verfügbar auf GitHub, nicht installiert</h3>
+        <button class="btn" id="catalogRefresh">Neu laden</button></div>
+      <ul class="plist" id="catList"></ul>
+    </section>
     <section class="webpages" aria-labelledby="webpagesTitle">
       <h3 id="webpagesTitle">Plugin Webpages</h3>
       <ul>
@@ -981,6 +991,44 @@ async function importPlugins(files) {
     else setPluginMsg(`„${im.name}“ ${im.replaced ? "aktualisiert" : "installiert"}. Rechtsklick auf eine Taste zeigt seine Aktionen.`, "ok");
   }
 }
+
+// ------------------------------------------------------------ Weitere BullWorks-Plugins von GitHub
+async function loadCatalog(refresh = false) {
+  const box = $("#catalog"), list = $("#catList");
+  box.hidden = false;
+  list.replaceChildren(h("li", {}, h("p", { class: "sub", style: "margin:0" }, "Frage GitHub nach den BullWorks-Plugins …")));
+  try {
+    const r = await api("/api/plugin/catalog", { refresh });
+    if (!r.plugins.length) {
+      list.replaceChildren(h("li", {}, h("p", { class: "sub", style: "margin:0" },
+        r.total ? "Alle verfügbaren BullWorks-Plugins sind schon installiert." : "Auf GitHub wurden keine BullWorks-Plugins mit Release gefunden.")));
+      return;
+    }
+    list.replaceChildren(...r.plugins.map(p => h("li", {}, h("div", { class: "prow" },
+      h("span", { class: "ph" }),
+      h("div", { class: "pinfo" }, h("strong", {}, p.title),
+        h("div", { class: "meta" }, `Version ${p.version} · ${p.repo}`),
+        p.description ? h("div", { class: "pdesc" }, p.description) : null),
+      h("button", { class: "btn", onclick: () => api("/api/plugin/catalog-page", { repo: p.repo }).catch(e => setPluginMsg(e.message, "bad")) }, "Auf GitHub ansehen"),
+      h("button", { class: "btn primary", onclick: e => installCatalog(p, e.currentTarget) }, "Installieren")))));
+  } catch (e) {
+    list.replaceChildren(h("li", {}, h("p", { class: "err", style: "margin:0" }, e.message)));
+  }
+}
+async function installCatalog(p, btn) {
+  btn.disabled = true;
+  setPluginMsg(`Lade „${p.title}“ ${p.version} von GitHub …`);
+  try {
+    S = await api("/api/plugin/install-catalog", { repo: p.repo });
+    render();
+    const im = S.imported;
+    if (im?.error) setPluginMsg(`„${im.name}“ installiert, startet aber nicht: ${im.error}`, "bad");
+    else setPluginMsg(`„${im?.name || p.title}“ installiert. Rechtsklick auf eine Taste zeigt seine Aktionen.`, "ok");
+    loadCatalog();
+  } catch (e) { btn.disabled = false; setPluginMsg(e.message, "bad"); }
+}
+$("#catalogBtn").addEventListener("click", () => loadCatalog());
+$("#catalogRefresh").addEventListener("click", () => loadCatalog(true));
 
 $("#pluginDlgClose").addEventListener("click", () => $("#pluginDlg").close());
 $("#importBtn").addEventListener("click", () => { const i = $("#pluginFile"); i.value = ""; i.click(); });
