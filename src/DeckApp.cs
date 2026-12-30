@@ -197,6 +197,7 @@ public sealed partial class DeckApp
                 lock (_sync) if (View(deckId) is { } v) { SendLayout(v); RenderKeys(v, Enumerable.Range(1, Def(v).Keys), force: true); }
             },
             Dictation = (deckId, state, text, err) => OnDictation(deckId, state, text, err),
+            FullscreenClosed = deckId => OnFullscreenClosed(deckId),
             Recorded = (deckId, points) =>
             {
                 lock (_recording) { if (!_recording.ContainsKey(deckId)) return; _recording[deckId] = (_recording[deckId].page, points); }
@@ -443,6 +444,10 @@ public sealed partial class DeckApp
                 case "sendToPropertyInspector":
                     Plugins.SendToInspector(ctx, Event("sendToPropertyInspector", inst, payload?.DeepClone()));
                     break;
+                case "bulldeck.fullscreen":
+                    // BullDeck-Erweiterung: Vollbild-Anzeige am Tablet (z. B. Kamerabild)
+                    if (!fromInspector) { var i3 = inst; var p3 = payload?.DeepClone(); Task.Run(() => PluginFullscreen(i3, p3)); }
+                    break;
                 case "bulldeck.dictation":
                     // BullDeck-Erweiterung: Diktat vom Tablet (OpenDeck/Stream Deck ignorieren dieses Ereignis)
                     if (!fromInspector) { var i2 = inst; var p2 = payload?.DeepClone(); Task.Run(() => PluginDictation(i2, p2)); }
@@ -618,9 +623,9 @@ public sealed partial class DeckApp
             r["label"] = (string?)raw["label"] is { Length: > 0 } dl ? dl + "\n(aus)" : "aus";
             return r;
         }
-        if (NeedsDictation(inst) && Tablets?.CanDictate(DictationDeck(inst)) != true)
+        if (MissingTabletFeature(inst))
         {
-            // Taste braucht das Diktat vom Tablet, das Tablet kann es nicht (oder keins verbunden): für alle Plugins gleich
+            // Taste braucht Diktat bzw. Vollbild vom Tablet, das Tablet kann es nicht (oder keins verbunden): für alle Plugins gleich
             r.Remove("title_overlay");
             r["label"] = "nicht\nverfügbar";
             r["fg"] = "#9AA0A8";
@@ -830,11 +835,87 @@ public sealed partial class DeckApp
     /// <summary>Tasten, deren Plugin den Diktat-Status abgefragt hat (bekommen Änderungen mitgeteilt).</summary>
     readonly HashSet<string> _dictWatch = new();
 
+    // ------------------------------------------------------------------ Vollbild-Anzeige am Tablet (für alle Plugins)
+
+    /// <summary>Offene Vollbild-Anzeige je Tablet-Deck: Kontext der Plugin-Taste.</summary>
+    readonly Dictionary<string, string> _fullscreen = new();
+
+    /// <summary>
+    /// Plugin-Ereignis „bulldeck.fullscreen“ {action: status | open | frame | text | close, title?, text?, image? (Base64, JPEG/PNG)}.
+    /// Bilder werden auf höchstens 1280 × 800 verkleinert und als JPEG geschickt. Antwort „bulldeck.fullscreen“ an die Taste:
+    /// state = available | unavailable | open | closed.
+    /// </summary>
+    void PluginFullscreen(KeyInstance inst, JsonNode? payload)
+    {
+        var action = (string?)payload?["action"] ?? "";
+        var own = DictationDeck(inst);
+        if (action == "status")
+        {
+            bool added;
+            lock (_dictWatch) added = _dictWatch.Add(inst.Context);
+            SendFullscreenState(inst.Context, Tablets?.CanFullscreen(own) == true ? "available" : "unavailable");
+            if (added) lock (_sync) RenderInstance(inst);
+            return;
+        }
+        if (action is not ("open" or "frame" or "text" or "close")) return;
+        string Clip(string k, int n) { var s = (string?)payload?[k] ?? ""; return s.Length > n ? s[..n] : s; }
+        var title = Clip("title", 80); var text = Clip("text", 300);
+        byte[]? jpeg = null;
+        if (action == "frame")
+        {
+            var b64 = (string?)payload?["image"] ?? "";
+            if (b64.Length == 0 || b64.Length > 8_000_000) return;
+            byte[] raw;
+            try { raw = Convert.FromBase64String(b64); } catch (FormatException) { return; }
+            jpeg = Render.ScaleForTablet(raw, 1280, 800);
+            if (jpeg == null || jpeg.Length > 600_000) return;
+        }
+        string? deck;
+        lock (_fullscreen)
+        {
+            // Bilder nur von der Taste, die die Anzeige geöffnet hat
+            if (action is "frame" or "text" && !_fullscreen.ContainsValue(inst.Context)) return;
+            deck = Tablets?.Fullscreen(own, action, title, text, jpeg);
+            if (deck == null) { if (action == "open") SendFullscreenState(inst.Context, "unavailable"); return; }
+            if (action == "open") { _fullscreen[deck] = inst.Context; }
+            if (action == "close") _fullscreen.Remove(deck);
+        }
+        if (action == "open") { SendFullscreenState(inst.Context, "open"); Log.Info($"Vollbild am Tablet-Deck '{deck}' für {inst.Action.Plugin.Name}"); }
+        if (action == "close") SendFullscreenState(inst.Context, "closed");
+    }
+
+    void OnFullscreenClosed(string deckId)
+    {
+        string? ctx;
+        lock (_fullscreen) { if (!_fullscreen.Remove(deckId, out ctx)) return; }
+        SendFullscreenState(ctx, "closed");
+    }
+
+    void SendFullscreenState(string ctx, string state)
+    {
+        lock (_sync)
+        {
+            if (!_instances.TryGetValue(ctx, out var inst)) return;
+            Plugins.Send(inst.Action.Plugin, Event("bulldeck.fullscreen", inst, new JsonObject { ["state"] = state }));
+        }
+    }
+
     /// <summary>Braucht diese Taste das Diktat? Manifest „BullDeckRequires“: ["dictation"] oder das Plugin hat den Diktat-Status abgefragt.</summary>
     bool NeedsDictation(KeyInstance inst)
     {
-        if (inst.Action.Requires.Contains("dictation")) return true;
+        if (inst.Action.Requires.Contains("dictation") || inst.Action.Requires.Contains("fullscreen")) return true;
         lock (_dictWatch) return _dictWatch.Contains(inst.Context);
+    }
+
+    /// <summary>Fehlt dem Tablet etwas, das die Taste braucht? (Manifest „BullDeckRequires“ bzw. abgefragter Status)</summary>
+    bool MissingTabletFeature(KeyInstance inst)
+    {
+        if (!NeedsDictation(inst)) return false;
+        var deck = DictationDeck(inst);
+        var req = inst.Action.Requires;
+        bool fs = req.Contains("fullscreen"), dict = req.Contains("dictation");
+        if (!fs && !dict) dict = true;   // nur per Status abgefragt: wie bisher das Diktat
+        return (dict && Tablets?.CanDictate(deck) != true) || (fs && Tablets?.CanFullscreen(deck) != true);
     }
 
     /// <summary>Tablets haben sich geändert: Status an die Plugins und Diktat-Tasten neu zeichnen („nicht verfügbar“).</summary>
@@ -859,6 +940,9 @@ public sealed partial class DeckApp
         KeyInstance? inst;
         lock (_sync) _instances.TryGetValue(ctx, out inst);
         if (inst == null) { lock (_dictWatch) _dictWatch.Remove(ctx); return; }
+        if (inst.Action.Requires.Contains("fullscreen"))
+            SendFullscreenState(ctx, Tablets?.CanFullscreen(DictationDeck(inst)) == true ? "available" : "unavailable");
+        if (inst.Action.Requires.Contains("fullscreen") && !inst.Action.Requires.Contains("dictation")) return;
         var ok = Tablets?.CanDictate(DictationDeck(inst)) == true;
         SendDictation(ctx, ok ? "available" : "unavailable", "", ok ? "" : "Tablet ohne Diktierfunktion oder nicht verbunden");
     }

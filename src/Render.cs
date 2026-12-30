@@ -466,6 +466,43 @@ public static class Render
         throw new InvalidOperationException("Bild zu groß");
     }
 
+    /// <summary>
+    /// Bild (JPEG/PNG) für die Vollbild-Anzeige am Tablet verkleinern: höchstens maxW × maxH, JPEG-Qualität 70
+    /// (kleiner, damit Bluetooth nicht verstopft). null, wenn die Daten kein lesbares Bild sind.
+    /// </summary>
+    public static byte[]? ScaleForTablet(byte[] image, int maxW, int maxH)
+    {
+        lock (Lock)
+        {
+            EnsureStarted();
+            var tmp = Path.Combine(Path.GetTempPath(), $"bulldeck_fs_{Environment.ProcessId}_{Environment.CurrentManagedThreadId}.img");
+            IntPtr src = IntPtr.Zero, dst = IntPtr.Zero, g = IntPtr.Zero;
+            try
+            {
+                File.WriteAllBytes(tmp, image);
+                if (GdipCreateBitmapFromFile(tmp, out src) != 0 || src == IntPtr.Zero) return null;
+                GdipGetImageWidth(src, out var w); GdipGetImageHeight(src, out var h);
+                if (w == 0 || h == 0 || w > 8000 || h > 8000) return null;
+                double k = Math.Min(1.0, Math.Min((double)maxW / w, (double)maxH / h));
+                int nw = Math.Max(1, (int)Math.Round(w * k)), nh = Math.Max(1, (int)Math.Round(h * k));
+                Check(GdipCreateBitmapFromScan0(nw, nh, 0, PixelFormat32bppARGB, IntPtr.Zero, out dst), "Bitmap");
+                Check(GdipGetImageGraphicsContext(dst, out g), "Graphics");
+                GdipSetInterpolationMode(g, 7 /* HighQualityBicubic */);
+                GdipDrawImageRectI(g, src, 0, 0, nw, nh);
+                GdipDeleteGraphics(g); g = IntPtr.Zero;
+                return SaveJpeg(dst, 70);
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException) { return null; }
+            finally
+            {
+                if (g != IntPtr.Zero) GdipDeleteGraphics(g);
+                if (dst != IntPtr.Zero) GdipDisposeImage(dst);
+                if (src != IntPtr.Zero) GdipDisposeImage(src);
+                try { File.Delete(tmp); } catch (IOException) { }
+            }
+        }
+    }
+
     static byte[] SaveJpeg(IntPtr bmp, int quality)
     {
         // EncoderParameters { UINT Count; EncoderParameter { GUID; ULONG n; ULONG type; void* value } }

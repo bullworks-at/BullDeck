@@ -61,6 +61,9 @@ public sealed class TabletServer : IDisposable
     /// <summary>Für diesen Lauf abgelehnte Tablets: werden sofort getrennt.</summary>
     readonly HashSet<string> _rejected = [];
 
+    /// <summary>Vollbild-Anzeige am Tablet wurde dort geschlossen (Deck-Kennung).</summary>
+    public Action<string>? FullscreenClosed;
+
     /// <summary>Diktat am Tablet: Zustand bzw. erkannter Text (Deck-Kennung, state, text, error).</summary>
     public Action<string, string, string, string>? Dictation;
 
@@ -331,6 +334,38 @@ public sealed class TabletServer : IDisposable
         return c.DeckId;
     }
 
+    /// <summary>Kann das Tablet dieses Decks die Vollbild-Anzeige (deckId null = irgendein verbundenes Tablet)?</summary>
+    public bool CanFullscreen(string? deckId)
+    {
+        lock (_conns) return _conns.Any(x => x.Active && x.DeckId != null && (deckId == null || x.DeckId == deckId) && x.CanFullscreen);
+    }
+
+    /// <summary>
+    /// Vollbild-Anzeige am Tablet: action open | frame | text | close. Bilder werden gedrosselt (höchstens 2 je Sekunde)
+    /// und verworfen, solange das vorige noch gesendet wird – die Tasten bleiben so flüssig.
+    /// Rückgabe: Deck-Kennung des Tablets oder null (keins verbunden bzw. kann es nicht).
+    /// </summary>
+    public string? Fullscreen(string? deckId, string action, string title, string text, byte[]? jpeg)
+    {
+        Conn? c;
+        lock (_conns) c = _conns.FirstOrDefault(x => x.Active && x.DeckId != null && (deckId == null || x.DeckId == deckId) && x.CanFullscreen);
+        if (c == null) return null;
+        var m = new JsonObject { ["t"] = "fs", ["action"] = action, ["title"] = title, ["text"] = text };
+        if (action == "frame")
+        {
+            if (jpeg == null) return c.DeckId;
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref c.FsLastTicks) < 450 || Interlocked.CompareExchange(ref c.FsBusy, 1, 0) != 0) return c.DeckId;
+            Interlocked.Exchange(ref c.FsLastTicks, now);
+            m["data"] = Convert.ToBase64String(jpeg);
+            var conn = c;
+            Task.Run(() => { try { conn.Send(m); } finally { Interlocked.Exchange(ref conn.FsBusy, 0); } });
+            return c.DeckId;
+        }
+        c.Send(m);
+        return c.DeckId;
+    }
+
     /// <summary>Kann das Tablet dieses Decks diktieren (deckId null = irgendein verbundenes Tablet)?</summary>
     public bool CanDictate(string? deckId)
     {
@@ -404,6 +439,10 @@ public sealed class TabletServer : IDisposable
         public volatile int Battery = -1;
         /// <summary>Tablet kann diktieren (Spracherkennung und Mikrofon vorhanden; ältere Apps melden nichts = nein).</summary>
         public bool CanDictate;
+        /// <summary>Tablet kann die Vollbild-Anzeige für Plugins (z. B. Kamerabild).</summary>
+        public bool CanFullscreen;
+        /// <summary>Vollbild: zuletzt geschicktes Bild (zum Drosseln) und ob gerade eines unterwegs ist.</summary>
+        public long FsLastTicks; public int FsBusy;
         public volatile bool Charging;
         public readonly Dictionary<string, TaskCompletionSource<byte[]?>> IconWaits = new();
         readonly object _writeLock = new();
@@ -458,6 +497,7 @@ public sealed class TabletServer : IDisposable
                     Name = ((string?)m["name"] ?? "Tablet").Trim();
                     if (Name.Length > 60) Name = Name[..60];
                     CanDictate = (bool?)m["dictation"] == true;
+                    CanFullscreen = (bool?)m["fullscreen"] == true;
                     W = Math.Clamp((int?)m["w"] ?? 1280, 200, 10000);
                     H = Math.Clamp((int?)m["h"] ?? 800, 200, 10000);
                     if (m["cache"] is JsonArray ca)
@@ -500,6 +540,10 @@ public sealed class TabletServer : IDisposable
                     Battery = Math.Clamp((int?)m["level"] ?? -1, -1, 100);
                     Charging = (bool?)m["charging"] ?? false;
                     if (Active && DeckId is { } bd) server.BatteryChanged?.Invoke(bd);
+                    break;
+                case "fsClosed":
+                    // Vollbild-Anzeige am Tablet geschlossen (Tippen, Zurück)
+                    if (Active && DeckId is { } fd) server.FullscreenClosed?.Invoke(fd);
                     break;
                 case "dictation":
                     // Diktat: Zustand (listening, partial, final, stopped, error) und Text, höchstens 4000 Zeichen
