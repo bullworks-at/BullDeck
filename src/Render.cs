@@ -322,6 +322,8 @@ public static class Render
         var icon = (string?)spec?["icon"];
         // Plugin-Tasten: Bild füllt die Taste, Titel liegt darüber (wie beim Stream Deck)
         bool overlay = spec?["title_overlay"] is JsonValue ov && ov.TryGetValue<bool>(out var ovb) && ovb;
+        // Taste „Icon füllt die ganze Taste“: Icon so groß wie die Taste, ein Anzeigetext liegt darüber (wie bei Plugin-Bildern)
+        if (spec?["icon_fill"] is JsonValue fv && fv.TryGetValue<bool>(out var fill) && fill && !string.IsNullOrEmpty(icon)) overlay = true;
         if (!string.IsNullOrEmpty(icon))
         {
             var p = Path.IsPathRooted(icon) ? icon : Path.Combine(baseDir, icon);

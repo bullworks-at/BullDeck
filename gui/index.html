@@ -1163,8 +1163,16 @@ function renderPanel() {
   else if (k.kind === "plugin" && !noIcon) rm = h("button", { class: "btn", onclick: () => { spec.icon = "none"; save(pos, spec).then(renderPanel); } }, "Entfernen");
   else if (noIcon) rm = h("button", { class: "btn", onclick: () => { delete spec.icon; save(pos, spec).then(renderPanel); } }, "Icon vom Plugin");
   const fromProg = h("button", { class: "btn", onclick: () => openProgDlg(pos, spec) }, "Icon aus Programm …");
+  // Größe des Icons: Standard (wie bisher) oder über die ganze Taste
+  const sizeSel = h("select", { id: "iconSize", "aria-label": "Größe des Icons" },
+    h("option", { value: "" }, "Standardgröße"), h("option", { value: "fill" }, "Ganze Taste füllen"));
+  sizeSel.value = spec.icon_fill ? "fill" : "";
+  sizeSel.disabled = noIcon || (!ownIcon && k.kind !== "plugin");
+  sizeSel.addEventListener("change", () => { if (sizeSel.value === "fill") spec.icon_fill = true; else delete spec.icon_fill; save(pos, spec).then(renderPanel); });
   pane.append(h("div", { class: "field" }, h("label", {}, "Icon"), h("div", { class: "row", style: "flex-wrap:wrap" }, iconBox, pick, fromProg, rm),
     h("div", { class: "help" }, ownIcon ? spec.icon : noIcon ? "--- Icon entfernt ---" : "--- kein Icon selektiert ---")));
+  pane.append(h("div", { class: "field" }, h("label", { for: "iconSize" }, "Icon-Größe"), sizeSel,
+    h("div", { class: "help" }, "„Ganze Taste füllen“: das Icon nimmt die ganze Taste ein, ein Anzeigetext liegt darüber.")));
 
   const bg = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(spec.bg || "") ? spec.bg : "#000000" });
   bg.addEventListener("input", () => { spec.bg = bg.value; saveSoon(pos, spec, 250); });

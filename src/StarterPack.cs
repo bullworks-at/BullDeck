@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -79,6 +79,15 @@ public static class StarterPack
             Log.Info($"„{running}“ läuft bereits – nach vorne geholt");
             return;
         }
+        // Ordner, der schon in einem Explorer-Fenster offen ist: dieses nach vorne holen
+        var folder = value.Trim().Trim('"');
+        if (folder.Length > 1 && folder.IndexOfAny(['&', '|', '<', '>']) < 0 && Directory.Exists(folder) && WindowFocus.ActivateExplorerFolder(folder))
+        {
+            Log.Info($"Ordner „{folder}“ ist schon offen – nach vorne geholt");
+            return;
+        }
+        // Neu geöffnete Fenster nach vorne holen – ein Tastendruck am Deck zählt für Windows nicht als Eingabe
+        WindowFocus.BringNewWindowToFront(WindowFocus.Snapshot(), ProgramName(value) ?? Path.GetFileNameWithoutExtension(SplitProgram(value).program));
         var psi = new ProcessStartInfo("cmd.exe")
         {
             Arguments = "/C " + value,

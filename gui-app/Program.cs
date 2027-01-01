@@ -97,7 +97,8 @@ static class Program
             if (File.Exists(f) && JsonNode.Parse(File.ReadAllText(f)) is JsonObject o)
             {
                 int w = (int?)o["w"] ?? 0, h = (int?)o["h"] ?? 0, x = (int?)o["x"] ?? 0, y = (int?)o["y"] ?? 0;
-                if (w >= 400 && h >= 300)
+                // Nur übernehmen, wenn die Titelleiste auf einem vorhandenen Bildschirm liegt (Monitor evtl. abgesteckt)
+                if (w >= 400 && h >= 300 && OnScreen(x + 60, y + 15))
                 {
                     var list = new List<string> { $"--window-size={w},{h}", $"--window-position={x},{y}" };
                     if ((bool?)o["max"] == true) list.Add("--start-maximized");
@@ -108,6 +109,10 @@ static class Program
         catch (Exception) { }
         return ["--window-size=1200,800"];
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+    static bool OnScreen(int x, int y) => !OperatingSystem.IsWindows() || MonitorFromPoint(new POINT { X = x, Y = y }, 0) != IntPtr.Zero;
 
     static string? EdgePath()
     {

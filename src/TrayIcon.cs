@@ -113,12 +113,18 @@ public sealed class TrayIcon : IDisposable
     }
 
     /// <summary>Oberfläche nach vorne holen, falls ein BullDeck-Fenster offen ist; sonst BullDeck.exe starten.</summary>
-    public static void OpenGui()
+    static long _lastOpen, _launchedAt;
+
+    /// <param name="guiConnected">Ist eine Oberfläche mit BullDeck verbunden? Wenn nein, gibt es kein Fenster zum Suchen.</param>
+    public static void OpenGui(bool guiConnected = true)
     {
+        // Doppelklick liefert zwei Klicks: zweiten Aufruf kurz danach ignorieren
+        var now = Environment.TickCount64;
+        if (now - Interlocked.Exchange(ref _lastOpen, now) < 800) return;
         IntPtr found = IntPtr.Zero;
-        EnumWindows((h, _) =>
+        if (guiConnected) EnumWindows((h, _) =>
         {
-            if (!IsWindowVisible(h)) return true;
+            if (!IsWindowVisible(h) || Cloaked(h) || IsTiny(h)) return true;
             var sb = new System.Text.StringBuilder(256);
             GetWindowTextW(h, sb, sb.Capacity);
             var cls = new System.Text.StringBuilder(64);
@@ -130,11 +136,18 @@ public sealed class TrayIcon : IDisposable
         }, IntPtr.Zero);
         if (found != IntPtr.Zero)
         {
-            if (IsIconic(found)) ShowWindow(found, 9 /* SW_RESTORE */);
-            SetForegroundWindow(found);
+            GetWindowRect(found, out var r);
+            Log.Info((WindowFocus.ActivateWindow(found) ? "Oberfläche nach vorne geholt" : "Oberfläche konnte nicht nach vorne geholt werden") +
+                     $" (Fenster {found:X} bei {r.L},{r.T}–{r.R},{r.B})");
             return;
         }
+        // Wird die Oberfläche gerade erst geöffnet, nicht ein zweites Mal starten
+        if (now - Interlocked.Read(ref _launchedAt) < 15000) { Log.Info("Oberfläche wird gerade geöffnet"); return; }
         var gui = Path.Combine(AppPaths.AppDir, "BullDeck.exe");
+        if (!File.Exists(gui)) { Log.Warn("BullDeck.exe nicht gefunden: " + gui); return; }
+        Interlocked.Exchange(ref _launchedAt, now);
+        Log.Info("Oberfläche wird geöffnet");
+        WindowFocus.BringNewWindowToFront(WindowFocus.Snapshot(), "msedge", 15000);
         if (File.Exists(gui)) Process.Start(new ProcessStartInfo(gui) { UseShellExecute = false, WorkingDirectory = AppPaths.AppDir });
     }
 
@@ -151,6 +164,12 @@ public sealed class TrayIcon : IDisposable
     }
 
     // ------------------------------------------------------------------ Win32
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    /// <summary>Unsichtbar gemachtes Fenster (anderer virtueller Desktop, Edge-Vorab-Fenster …).</summary>
+    static bool Cloaked(IntPtr h) => DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var v, 4) == 0 && v != 0;
+    static bool IsTiny(IntPtr h) => !IsIconic(h) && GetWindowRect(h, out var r) && (r.R - r.L < 100 || r.B - r.T < 50);
     delegate IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
     delegate bool EnumProc(IntPtr h, IntPtr l);
 

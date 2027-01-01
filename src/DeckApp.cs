@@ -591,7 +591,19 @@ public sealed partial class DeckApp
         return r;
     }
 
+    /// <summary>Aussehen einer Taste; „icon_fill“ der Taste (Icon über die ganze Taste) gilt für alle Arten von Tasten.</summary>
     public JsonObject? Look(DeckView v, int pos)
+    {
+        var look = LookInner(v, pos);
+        if (look != null && KeySpec(v, pos)?["icon_fill"] is JsonValue fv && fv.TryGetValue<bool>(out var fill) && fill && look["icon_fill"] == null)
+        {
+            if (ReferenceEquals(look, KeySpec(v, pos))) look = (JsonObject)look.DeepClone();
+            look["icon_fill"] = true;
+        }
+        return look;
+    }
+
+    JsonObject? LookInner(DeckView v, int pos)
     {
         var raw = KeySpec(v, pos);
         if ((string?)raw?["action"]?["type"] == "battery") return BatteryLook(v, raw!);
@@ -751,7 +763,7 @@ public sealed partial class DeckApp
     }
 
     static string Sig(JsonObject? e) =>
-        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align", "frame", "frame_color" }.Select(k => e[k]?.ToJsonString() ?? ""));
+        e == null ? "" : string.Join("|", new[] { "bg", "fg", "label", "icon", "font_size", "title_overlay", "title_align", "frame", "frame_color", "frame_round", "icon_fill" }.Select(k => e[k]?.ToJsonString() ?? ""));
 
     /// <summary>Tasten eines Decks neu zeichnen (Gerät nur bei Änderung) und die GUI benachrichtigen.</summary>
     void RenderKeys(DeckView v, IEnumerable<int> positions, bool force = false)
@@ -1505,7 +1517,7 @@ public sealed partial class DeckApp
         Log.Info("Läuft. Beenden mit Strg+C.");
         // Symbol im Infobereich: Linksklick = Oberfläche, Rechtsklick = Menü (öffnen, neu starten, beenden)
         using var tray = OperatingSystem.IsWindows()
-            ? new TrayIcon(TrayIcon.OpenGui,
+            ? new TrayIcon(() => { bool open; lock (_gui) open = _gui.Any(g => g.Open); TrayIcon.OpenGui(open); },
                 restart: () => { Log.Info("Neustart über das Symbol im Infobereich"); TrayIcon.StartNewHost(); Shutdown(); },
                 quit: () => { Log.Info("Beendet über das Symbol im Infobereich"); Shutdown(); })
             : null;
