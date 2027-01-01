@@ -107,6 +107,27 @@ if exist ..\BullDeck-home-assistant\HomeAssistantControl.csproj (
   if errorlevel 1 goto fehler
 )
 
+rem Bambu Status ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-bambu-status).
+if exist ..\BullDeck-bambu-status\BambuStatus.csproj (
+  echo Baue Plugin Bambu Status ...
+  dotnet publish ..\BullDeck-bambu-status\BambuStatus.csproj -c Release -o bin\plugins\com.github.bullworks-at.bambustatus.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Service Control ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-service-control).
+if exist ..\BullDeck-service-control\ServiceControl.csproj (
+  echo Baue Plugin Service Control ...
+  dotnet publish ..\BullDeck-service-control\ServiceControl.csproj -c Release -o bin\plugins\com.github.bullworks-at.servicecontrol.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
+rem Battery Status ist ebenfalls ein eigenes Repository (github.com/bullworks-at/BullDeck-Battery-Status).
+if exist ..\BullDeck-Battery-Status\BatteryStatus.csproj (
+  echo Baue Plugin Battery Status ...
+  dotnet publish ..\BullDeck-Battery-Status\BatteryStatus.csproj -c Release -o bin\plugins\com.github.bullworks-at.batterystatus.sdPlugin
+  if errorlevel 1 goto fehler
+)
+
 if not exist bin\gui\index.html (
   echo FEHLER: bin\gui\index.html fehlt nach dem Bauen.
   goto fehler

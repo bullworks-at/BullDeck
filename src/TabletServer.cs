@@ -70,6 +70,24 @@ public sealed class TabletServer : IDisposable
     /// <summary>Aufnahme läuft und das Tablet meldet die erfassten Punkte (Deck-Kennung, Punkte 0…1).</summary>
     public Action<string, List<(double x, double y)>>? Recorded;
 
+    /// <summary>Ein Tablet wurde einem Deck zugeordnet (Deck-Kennung, Zeit der am Tablet gespeicherten Konfiguration, 0 = keine).</summary>
+    public Action<string, long>? Assigned;
+
+    /// <summary>Tablet schickt seine gespeicherte Konfiguration (Deck-Kennung, Zeit, Daten).</summary>
+    public Action<string, long, JsonObject>? ConfigReceived;
+
+    /// <summary>Konfiguration am Tablet dieses Decks speichern (BullDeck → Tablet „cfg“).</summary>
+    public bool SendConfig(string deckId, long time, JsonObject data)
+    {
+        if (ActiveFor(deckId) is not { } c) return false;
+        c.Send(new JsonObject { ["t"] = "cfg", ["time"] = time, ["data"] = data });
+        c.CfgTime = time;
+        return true;
+    }
+
+    /// <summary>Gespeicherte Konfiguration vom Tablet dieses Decks anfordern (Antwort „cfg“).</summary>
+    public void RequestConfig(string deckId) => ActiveFor(deckId)?.Send(new JsonObject { ["t"] = "cfgGet" });
+
     /// <summary>Akkustand des Tablets eines Decks hat sich geändert (Deck-Kennung).</summary>
     public Action<string>? BatteryChanged;
 
@@ -293,6 +311,7 @@ public sealed class TabletServer : IDisposable
                 {
                     c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = true, ["name"] = d.name, ["rows"] = d.rows, ["cols"] = d.cols, ["keyPx"] = c.KeyPx, ["orientation"] = d.orientation });
                     redraw.Add(d.deckId);
+                    if (before.DeckId != d.deckId) { var (did, ct) = (d.deckId, c.CfgTime); Task.Run(() => Assigned?.Invoke(did, ct)); }
                 }
                 else c.Send(new JsonObject { ["t"] = "deck", ["assigned"] = false, ["name"] = c.Name });
             }
@@ -441,6 +460,8 @@ public sealed class TabletServer : IDisposable
         public bool CanDictate;
         /// <summary>Tablet kann die Vollbild-Anzeige für Plugins (z. B. Kamerabild).</summary>
         public bool CanFullscreen;
+        /// <summary>Zeit der am Tablet gespeicherten Konfiguration (Unix-ms, 0 = keine).</summary>
+        public long CfgTime;
         /// <summary>Vollbild: zuletzt geschicktes Bild (zum Drosseln) und ob gerade eines unterwegs ist.</summary>
         public long FsLastTicks; public int FsBusy;
         public volatile bool Charging;
@@ -498,6 +519,7 @@ public sealed class TabletServer : IDisposable
                     if (Name.Length > 60) Name = Name[..60];
                     CanDictate = (bool?)m["dictation"] == true;
                     CanFullscreen = (bool?)m["fullscreen"] == true;
+                    CfgTime = Math.Max(0, (long?)m["cfgTime"] ?? 0);
                     W = Math.Clamp((int?)m["w"] ?? 1280, 200, 10000);
                     H = Math.Clamp((int?)m["h"] ?? 800, 200, 10000);
                     if (m["cache"] is JsonArray ca)
@@ -540,6 +562,15 @@ public sealed class TabletServer : IDisposable
                     Battery = Math.Clamp((int?)m["level"] ?? -1, -1, 100);
                     Charging = (bool?)m["charging"] ?? false;
                     if (Active && DeckId is { } bd) server.BatteryChanged?.Invoke(bd);
+                    break;
+                case "cfg":
+                    // Gespeicherte Konfiguration vom Tablet (Antwort auf „cfgGet“)
+                    if (Active && DeckId is { } cd && (long?)m["time"] is long ctime && ctime > 0 && m["data"] is JsonObject cdata)
+                    {
+                        CfgTime = ctime;
+                        var copy = (JsonObject)cdata.DeepClone();
+                        Task.Run(() => server.ConfigReceived?.Invoke(cd, ctime, copy));
+                    }
                     break;
                 case "fsClosed":
                     // Vollbild-Anzeige am Tablet geschlossen (Tippen, Zurück)

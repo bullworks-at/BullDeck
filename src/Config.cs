@@ -52,6 +52,9 @@ public sealed class DeckDef
 
     public IEnumerable<string> PageNames => PagesNode.Select(p => p.Key);
 
+    /// <summary>Das Objekt einer Seite (keys, frame, mode …) oder null.</summary>
+    public JsonObject? PageNode(string name) => PagesNode[name] as JsonObject;
+
     /// <summary>Tastenmodus eines Menüs (pages.&lt;name&gt;.mode): "" = Standard, "game" = Game-Modus, "game-extended" = erweiterter Game-Modus.</summary>
     public const string ModeGame = "game", ModeGameExtended = "game-extended";
 

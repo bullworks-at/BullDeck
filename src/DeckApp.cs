@@ -212,8 +212,11 @@ public sealed partial class DeckApp
                         var keys = Enumerable.Range(1, Def(v).Keys).Where(p => (string?)KeySpec(v, p)?["action"]?["type"] == "battery").ToList();
                         if (keys.Count > 0) RenderKeys(v, keys, force: true);
                     }
+                lock (_sync) SendTabletBatteries();
             },
-            Changed = () => { NotifyGui(new JsonObject { ["event"] = "tablets" }); Task.Run(DictationAvailabilityChanged); },
+            Assigned = OnTabletAssigned,
+            ConfigReceived = OnTabletConfig,
+            Changed = () => { NotifyGui(new JsonObject { ["event"] = "tablets" }); Task.Run(DictationAvailabilityChanged); lock (_sync) SendTabletBatteries(); },
         };
         Tablets.Start();
     }
@@ -447,6 +450,14 @@ public sealed partial class DeckApp
                 case "bulldeck.fullscreen":
                     // BullDeck-Erweiterung: Vollbild-Anzeige am Tablet (z. B. Kamerabild)
                     if (!fromInspector) { var i3 = inst; var p3 = payload?.DeepClone(); Task.Run(() => PluginFullscreen(i3, p3)); }
+                    break;
+                case "bulldeck.tablets":
+                    // BullDeck-Erweiterung: Akkustand der verbundenen Tablets, danach bei jeder Änderung erneut
+                    if (!fromInspector) { _tabletWatch.Add(inst.Context); SendTabletBatteries(inst); }
+                    break;
+                case "bulldeck.createKeys":
+                    // BullDeck-Erweiterung: Plugin legt weitere Tasten an (nur in freie Positionen, nach der eigenen Taste)
+                    if (!fromInspector) PluginCreateKeys(inst, payload);
                     break;
                 case "bulldeck.dictation":
                     // BullDeck-Erweiterung: Diktat vom Tablet (OpenDeck/Stream Deck ignorieren dieses Ereignis)
@@ -1298,9 +1309,67 @@ public sealed partial class DeckApp
         }
     }
 
+    /// <summary>
+    /// Plugin-Ereignis „bulldeck.createKeys“ {keys: [{uuid, settings, label?}]}: legt Tasten dieses Plugins auf der
+    /// Seite der aufrufenden Taste an – in der Reihenfolge der Positionen nach ihr (danach von vorn), nur auf freien
+    /// Tasten, belegte werden nie überschrieben. Antwort „bulldeck.createKeys“ {created, skipped} (skipped = kein Platz).
+    /// Wird aus dem Ereignis-Lock heraus aufgerufen.
+    /// </summary>
+    void PluginCreateKeys(KeyInstance inst, JsonNode? payload)
+    {
+        var list = (payload?["keys"] as JsonArray)?.OfType<JsonObject>().Take(200).ToList() ?? [];
+        if (Cfg.FindDeck(inst.DeckId) is not { } def || list.Count == 0) return;
+        var own = inst.Action.Plugin.Actions.Select(a => a.Uuid).ToHashSet();
+        var free = Enumerable.Range(inst.Pos + 1, Math.Max(0, def.Keys - inst.Pos)).Concat(Enumerable.Range(1, Math.Max(0, inst.Pos - 1)))
+            .Where(p => def.GetKey(inst.Page, p) == null).ToList();
+        var placed = new List<int>();
+        int skipped = 0;
+        foreach (var k in list)
+        {
+            var uuid = (string?)k["uuid"];
+            if (uuid == null || !own.Contains(uuid)) continue;   // nur Aktionen des eigenen Plugins
+            if (placed.Count >= free.Count) { skipped++; continue; }
+            var pos = free[placed.Count];
+            var spec = new JsonObject { ["plugin"] = new JsonObject { ["uuid"] = uuid, ["settings"] = (k["settings"] as JsonObject)?.DeepClone() ?? new JsonObject() } };
+            if ((string?)k["label"] is { Length: > 0 and <= 200 } label) spec["label"] = label;
+            def.SetKey(inst.Page, pos, spec);
+            placed.Add(pos);
+        }
+        if (placed.Count > 0)
+        {
+            SaveConfig();
+            SyncInstances();
+            if (View(inst.DeckId) is { } v && v.Page == inst.Page) RenderKeys(v, placed, force: true);
+            Log.Info($"{inst.Action.Plugin.Name}: {placed.Count} Taste(n) angelegt{(skipped > 0 ? $", {skipped} ohne freien Platz" : "")}");
+        }
+        Plugins.Send(inst.Action.Plugin, Event("bulldeck.createKeys", inst, new JsonObject { ["created"] = placed.Count, ["skipped"] = skipped }));
+    }
+
+    /// <summary>Tasten, die „bulldeck.tablets“ abonniert haben (Kontexte).</summary>
+    readonly HashSet<string> _tabletWatch = [];
+
+    /// <summary>
+    /// Antwort „bulldeck.tablets“ {tablets: [{deck, name, level (-1 = unbekannt), charging}]} – nur verbundene Tablets.
+    /// Ohne <paramref name="only"/> an alle Abonnenten (bei Änderung). Im Lock aufrufen.
+    /// </summary>
+    void SendTabletBatteries(KeyInstance? only = null)
+    {
+        if (only == null && _tabletWatch.Count == 0) return;
+        var arr = new JsonArray();
+        foreach (var d in Cfg.Decks.Where(d => d.Type == DeckDef.Tablet))
+            if (Tablets?.BatteryOf(d.Id) is { } b)
+                arr.Add(new JsonObject { ["deck"] = d.Id, ["name"] = d.Name, ["level"] = b.level, ["charging"] = b.charging });
+        _tabletWatch.RemoveWhere(c => !_instances.ContainsKey(c));
+        var targets = only != null ? [only] : _tabletWatch.Select(c => _instances[c]).ToList();
+        foreach (var i in targets)
+            Plugins.Send(i.Action.Plugin, Event("bulldeck.tablets", i, new JsonObject { ["tablets"] = arr.DeepClone() }));
+    }
+
     void SaveConfig()
     {
+        var stamped = StampTabletConfigs();
         File.WriteAllText(_configPath, Cfg.ToJson());
+        ScheduleTabletPush(stamped);
         _mtime = File.GetLastWriteTimeUtc(_configPath);
     }
 

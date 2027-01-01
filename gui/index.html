@@ -110,6 +110,13 @@
     font-size: 11px; padding: 1px 6px; pointer-events: none;
   }
   .hint { margin-top: 18px; color: var(--muted); text-align: center; max-width: 520px; }
+  /* Menü-Import: Tasten des Originals rechts, zum Hinüberziehen */
+  .imp-deck { background: #111214; border-radius: 14px; padding: 12px; display: inline-block; margin: 6px 0 12px; }
+  .imp-grid { display: grid; gap: 8px; }
+  .imp-grid .key { --key: 64px; cursor: grab; }
+  .imp-grid .key.empty { background: #1b1c1f; cursor: default; }
+  .imp-grid .key .badge { font-size: 10px; }
+  .imp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
   .offline-note { margin-top: 10px; color: var(--danger); text-align: center; }
 
   /* Bearbeiten */
@@ -328,7 +335,10 @@
     <button class="btn" id="back" title="Zurück zur vorherigen Seite">Zurück</button>
     <label for="page" class="sr">Seite</label>
     <select id="page" title="Seite / Untermenü öffnen"></select>
+    <button class="btn" id="menuExport" title="Dieses Menü samt Untermenüs und eigenen Icons als Datei speichern">Menü exportieren</button>
+    <button class="btn" id="menuImport" title="Ein exportiertes Menü öffnen und seine Tasten übernehmen">Menü importieren …</button>
   </div>
+<input type="file" id="menuFile" accept=".json" hidden>
   <div class="hright">
     <span class="version" id="version"></span>
     <button class="iconbtn" id="updateBtn" type="button" aria-label="Projekt auf GitHub">
@@ -422,6 +432,8 @@
         <option value="portrait">Hochformat</option>
         <option value="">in der App einstellen</option>
       </select>
+      <label class="wcheck" id="dStoreRow"><input type="checkbox" id="dStore"> Konfiguration auch am Tablet speichern</label>
+      <p class="note" id="dStoreNote">Jede Änderung wird zusätzlich am Tablet gespeichert. Beim Verbinden gilt die neuere Fassung – so hat das Tablet seine Tasten samt eigenen Icons auch an einem anderen PC mit BullDeck.</p>
       <div class="wopts" id="dWin">
         <label><input type="checkbox" id="dShow"> Fenster anzeigen</label>
         <label><input type="checkbox" id="dTop"> Immer sichtbar (sonst klappt es am Rand ein und öffnet sich, wenn die Maus dorthin fährt)</label>
@@ -624,7 +636,10 @@ function renderDeck() {
       b.addEventListener("dragleave", () => b.classList.remove("drop"));
       b.addEventListener("drop", async e => {
         e.preventDefault(); b.classList.remove("drop");
-        const from = +e.dataTransfer.getData("text/plain"), to = +b.dataset.pos;
+        const to = +b.dataset.pos;
+        const ip = +e.dataTransfer.getData("application/x-bulldeck-import");
+        if (ip) { await importKey(ip, to); return; }
+        const from = +e.dataTransfer.getData("text/plain");
         if (from && from !== to) { S = await api("/api/move", { from, to }); selected = to; render(); }
       });
       return b;
@@ -1114,7 +1129,84 @@ function field(labelText, input, help) {
   return h("div", { class: "field" }, h("label", { for: id }, labelText), input, help ? h("div", { class: "help" }, help) : null);
 }
 
+// ------------------------------------------------------------ Menü exportieren / importieren
+let menuImp = null;        // geöffneter Import {id, name, rows, cols, count, keys}
+let menuImpMsg = ["", ""];
+
+async function exportMenu() {
+  try {
+    const data = await api(`/api/menu/export?page=${encodeURIComponent(S.page)}`);
+    const text = JSON.stringify(data, null, 1);
+    const name = `${(S.page || "Menü").replace(/[\\/:*?"<>|]/g, "_")}.bulldeck-menu.json`;
+    if (window.showSaveFilePicker) {
+      try {
+        const fh = await showSaveFilePicker({ suggestedName: name, types: [{ description: "BullDeck-Menü", accept: { "application/json": [".json"] } }] });
+        const w = await fh.createWritable(); await w.write(text); await w.close();
+        return;
+      } catch (e) { if (e.name === "AbortError") return; }
+    }
+    const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
+    document.body.append(a); a.click(); a.remove();
+  } catch (e) { alert("Export fehlgeschlagen: " + e.message); }
+}
+
+async function openMenuFile(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { alert("Die Datei ist keine gültige BullDeck-Menü-Datei."); return; }
+  try {
+    menuImp = await api("/api/menu/preview", { data });
+    menuImpMsg = ["", ""];
+    selected = null;
+    render();
+  } catch (e) { alert(e.message); }
+}
+
+async function importKey(from, pos) {
+  try {
+    S = await api("/api/menu/import-key", { id: menuImp?.id, from, pos });
+    selected = pos; menuImpMsg = ["", ""]; render();
+  } catch (e) { menuImpMsg = [e.message, "bad"]; renderImport(); }
+}
+
+async function importAll() {
+  try {
+    S = await api("/api/menu/import-all", { id: menuImp.id });
+    menuImpMsg = [S.skipped ? `${S.imported} Tasten übernommen, ${S.skipped} belegte übersprungen.` : `${S.imported} Tasten übernommen.`, "ok"];
+    render();
+  } catch (e) { menuImpMsg = [e.message, "bad"]; renderImport(); }
+}
+
+function renderImport() {
+  const imp = menuImp, side = $("#side");
+  piContext = null; panelPos = null;
+  const have = S.deck.rows * S.deck.cols, enough = have >= imp.count;
+  const grid = h("div", { class: "imp-grid", style: `grid-template-columns: repeat(${imp.cols}, 64px)` });
+  const byPos = new Map(imp.keys.map(k => [k.pos, k]));
+  for (let pos = 1; pos <= imp.count; pos++) {
+    const k = byPos.get(pos);
+    if (!k) { grid.append(h("div", { class: "key empty", "aria-hidden": "true" })); continue; }
+    const b = h("div", { class: "key", draggable: "true", title: (k.missing ? "Plugin nicht installiert – " : "") + (k.title || `Taste ${pos}`) + "\nNach links auf eine freie Taste ziehen" },
+      h("img", { src: k.image, alt: k.title || "" }), k.missing ? h("span", { class: "badge" }, "Plugin fehlt") : null);
+    b.addEventListener("dragstart", e => { e.dataTransfer.setData("application/x-bulldeck-import", String(pos)); e.dataTransfer.effectAllowed = "copy"; });
+    grid.append(b);
+  }
+  const all = h("button", { class: "btn primary", disabled: !enough, onclick: importAll }, "Alle Tasten übernehmen");
+  const close = h("button", { class: "btn", onclick: () => { menuImp = null; render(); } }, "Import schließen");
+  side.replaceChildren(h("div", { class: "pane" },
+    h("div", { class: "titlebar" }, "Menü importieren"),
+    h("h2", {}, imp.name),
+    h("p", { class: "sub" }, `Original: ${imp.rows} Zeilen × ${imp.cols} Spalten, ${imp.keys.length} belegte Tasten`),
+    h("div", { class: "imp-deck" }, grid),
+    h("div", { class: "imp-actions" }, all, close),
+    h("div", { class: "msg " + menuImpMsg[1], role: "status" }, menuImpMsg[0]),
+    h("div", { class: "help" }, enough
+      ? `„Alle Tasten übernehmen“ legt die Tasten in das links angezeigte Menü „${S.page}“, an dieselbe Stelle wie im Original. Belegte Tasten bleiben unverändert.`
+      : `Dieses Deck hat ${have} Tasten, das Original ${imp.count} – „Alle übernehmen“ geht nur, wenn es mindestens gleich viele sind. Ziehe die Tasten einzeln nach links.`),
+    h("div", { class: "help" }, "Einzeln: eine Taste von hier auf eine freie Taste links ziehen. Untermenüs und eigene Icons kommen mit. Tipp: vorher links ein neues, leeres Menü anlegen und öffnen.")));
+}
+
 function renderPanel() {
+  if (menuImp) return renderImport();
   panelPos = selected;
   const side = $("#side");
   if (!selected) {
@@ -1358,6 +1450,67 @@ function openDeckFields(pane, pos, spec) {
   }
 }
 
+// Plugin-Einstellungen im dunklen Design: viele Plugin-Seiten haben feste helle Farben.
+// BullDeck legt im Dunkel-Modus eine Überschreibung darüber (gleiche Herkunft, daher erlaubt).
+function darkThemeActive() {
+  const t = document.documentElement.dataset.theme;
+  return t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+}
+function themeInspector(doc) {
+  if (!doc?.documentElement) return;
+  const had = doc.getElementById("bulldeck-theme");
+  had?.remove();
+  // Zurück auf hell: die nachträglich gesetzten Farben stecken in den Elementen – Seite neu laden (verbindet sich neu)
+  if (!darkThemeActive()) { if (had) { doc.defaultView?.__bdThemeObs?.disconnect(); doc.defaultView?.location.reload(); } return; }
+  const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const ink = v("--bw-ink") || "#E8EAED", muted = v("--bw-muted") || "#9AA1AB", surf = v("--bw-surface") || "#272B31",
+        line = v("--bw-line-strong") || "#575E68", prim = v("--bw-primary") || "#E8EAED", onPrim = v("--bw-on-primary") || "#1D2025",
+        link = v("--bw-link") || "#7CB0FF", hover = v("--bw-hover") || "#2F343B";
+  doc.documentElement.style.colorScheme = "dark";
+  const st = doc.createElement("style");
+  st.id = "bulldeck-theme";
+  st.textContent = `
+    html, body { color: ${ink} !important; background: transparent !important; }
+    label, legend, h1, h2, h3, h4, summary { color: ${ink} !important; }
+    .help, .hint, .muted, .sdpi-item-label, small { color: ${muted} !important; }
+    a { color: ${link} !important; }
+    input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea, option, .status, .sdpi-item-value {
+      background-color: ${surf} !important; color: ${ink} !important; border-color: ${line} !important; }
+    input::placeholder, textarea::placeholder { color: ${muted} !important; }
+    button { background-color: ${surf} !important; color: ${ink} !important; border-color: ${line} !important; }
+    button:hover { background-color: ${hover} !important; }
+    button.primary, button[type=submit] { background-color: ${prim} !important; color: ${onPrim} !important; border-color: ${prim} !important; }
+  `;
+  (doc.head || doc.documentElement).append(st);
+  // Was die Plugin-Seite sonst noch fest hell einfärbt (z. B. Listen-Kästen) oder mit dunkler Schrift schreibt,
+  // erst nach dem Aufbau sichtbar – deshalb auch bei späteren Änderungen der Seite nachziehen
+  const fix = () => fixLightColors(doc, surf, ink);
+  fix();
+  doc.defaultView?.__bdThemeObs?.disconnect();
+  let t = 0;
+  const obs = new MutationObserver(() => { clearTimeout(t); t = setTimeout(fix, 60); });
+  obs.observe(doc.documentElement, { childList: true, subtree: true });
+  if (doc.defaultView) doc.defaultView.__bdThemeObs = obs;
+}
+function rgbOf(c) { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(c || ""); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; }
+const lum = c => (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+function fixLightColors(doc, surf, ink) {
+  if (!darkThemeActive() || !doc.body) return;
+  const w = doc.defaultView;
+  for (const el of doc.body.querySelectorAll("*")) {
+    if (el.tagName === "INPUT" && /checkbox|radio|range|color/.test(el.type)) continue;
+    if (el.tagName === "IMG" || el.tagName === "svg" || el.closest("svg")) continue;
+    const cs = w.getComputedStyle(el);
+    const bg = rgbOf(cs.backgroundColor);
+    if (bg && bg.a > 0.5 && lum(bg) > 0.8) el.style.setProperty("background-color", surf, "important");
+    const fg = rgbOf(cs.color);
+    if (fg && lum(fg) < 0.3 && Math.max(fg.r, fg.g, fg.b) - Math.min(fg.r, fg.g, fg.b) < 40) el.style.setProperty("color", ink, "important");
+  }
+}
+function themeAllInspectors() { document.querySelectorAll("iframe.pi-frame").forEach(f => { try { themeInspector(f.contentDocument); } catch { } }); }
+new MutationObserver(themeAllInspectors).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeAllInspectors);
+
 async function loadInspector(pos, context, side) {
   let info;
   try { info = await api(`/api/pi?pos=${pos}`); } catch { return; }
@@ -1368,6 +1521,7 @@ async function loadInspector(pos, context, side) {
     const w = frame.contentWindow;
     // Farbfelder der Plugin-Seite auf die BullDeck-Farbauswahl umleiten (gleiche Herkunft, daher erlaubt)
     try { hookColorInputs(frame.contentDocument); } catch { }
+    try { themeInspector(frame.contentDocument); } catch { }
     let tries = 0;
     const connect = () => {
       try {
@@ -1663,6 +1817,7 @@ function openDeckDlg(mode) {
   $("#dShow").checked = win.show; $("#dTop").checked = win.topmost; $("#dReserve").checked = win.reserve;
   $("#dColor").value = (win.color || "#000000").toLowerCase();
   $("#dOrient").value = mode === "new" ? "landscape" : (d.orientation ?? "");
+  $("#dStore").checked = mode !== "new" && !!d.storeOnTablet;
   fillTablets(d);
   renderMenus(mode === "new" ? null : d);
   showWinOpts();
@@ -1783,6 +1938,7 @@ function showWinOpts() {
   $("#dColorLabel").hidden = $("#dColorRow").hidden = type !== "virtual";
   $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = $("#dApproved").hidden = type !== "tablet";
   $("#dOrient").hidden = $("#dOrientLabel").hidden = type !== "tablet";
+  $("#dStoreRow").hidden = $("#dStoreNote").hidden = type !== "tablet";
   $("#dReserve").disabled = !$("#dTop").checked;
 }
 $("#dType").addEventListener("change", showWinOpts);
@@ -1993,7 +2149,7 @@ $("#deckSave").addEventListener("click", async () => {
   if (!checkDeckForm()) return;
   const data = { name: $("#dName").value.trim(), rows: +$("#dRows").value, cols: +$("#dCols").value, keySize: +$("#dSize").value, frame: $("#dFrame").value, frameColor: $("#dFrameColor").value, keyColor: $("#dKeyColor").value,
     window: { show: $("#dShow").checked, topmost: $("#dTop").checked, reserve: $("#dReserve").checked, color: $("#dColor").value },
-    tablet: $("#dTablet").value, orientation: $("#dOrient").value };
+    tablet: $("#dTablet").value, orientation: $("#dOrient").value, storeOnTablet: $("#dStore").checked };
   if (deckDlgMode === "edit" && menuLooks) {
     // Rahmen und Farben je Menü statt für das ganze Deck
     delete data.frame; delete data.frameColor; delete data.keyColor;
@@ -2028,6 +2184,9 @@ $("#clearDevice").addEventListener("click", async () => {
   try { await api("/api/device/clear", {}); } catch (e) { alert(e.message); }
 });
 $("#back").addEventListener("click", async () => { S = await api("/api/open", { back: true }); selected = null; render(); });
+$("#menuExport").addEventListener("click", exportMenu);
+$("#menuImport").addEventListener("click", () => $("#menuFile").click());
+$("#menuFile").addEventListener("change", e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) openMenuFile(f); });
 $("#page").addEventListener("change", async e => { S = await api("/api/open", { page: e.target.value }); selected = null; render(); });
 
 // ------------------------------------------------------------ Live-Verbindung

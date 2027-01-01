@@ -114,6 +114,7 @@ public sealed partial class DeckApp
             return pl == null ? HttpResponse.NotFound : WebServer.ServeFile(pl.Dir, rest[(slash + 1)..]);
         }
         if (p.StartsWith("/plugin-runner/")) return PluginRunner(p[15..]);
+        if (p == "/api/menu/export") return ExportMenu(GuiView(r.Q("deck")), r.Q("page"));
         if (p == "/api/pi") { lock (_sync) return Inspector(GuiView(r.Q("deck")), int.TryParse(r.Q("pos"), out var ip) ? ip : 0); }
         if (r.Method != "POST") return HttpResponse.NotFound;
         if (!WebServer.SameOrigin(r, Server!.Port)) return HttpResponse.Text("Fremde Webseite – abgelehnt", 403);
@@ -139,6 +140,9 @@ public sealed partial class DeckApp
             case "/api/pad/record": return RecordPads(gv, body);
             case "/api/pad/update": return UpdatePad(gv, body);
             case "/api/key/paste": return PasteKey(gv, body);
+            case "/api/menu/preview": return PreviewMenu(body);
+            case "/api/menu/import-key": return ImportMenuKey(gv, body);
+            case "/api/menu/import-all": return ImportMenuAll(gv, body);
             case "/api/key/links": return SubmenuLinks(gv, body);
             case "/api/gui/window": return SaveGuiWindow(body);
             case "/api/deck/create": return CreateDeck(body);
@@ -246,7 +250,7 @@ public sealed partial class DeckApp
         };
         if (d.Type == DeckDef.Virtual) o["window"] = WindowSettings.Parse(d.Node["window"]).ToJson();
         o["menus"] = d.MenuTree();
-        if (d.Type == DeckDef.Tablet) o["orientation"] = (string?)d.Node["orientation"] ?? "";
+        if (d.Type == DeckDef.Tablet) { o["orientation"] = (string?)d.Node["orientation"] ?? ""; o["storeOnTablet"] = StoreOnTablet(d); }
         if (d.Type == DeckDef.Tablet && d.Node["tablet"] is JsonObject t)
         {
             o["tablet"] = new JsonObject { ["id"] = (string?)t["id"], ["name"] = (string?)t["name"], ["w"] = (int?)t["w"], ["h"] = (int?)t["h"] };
@@ -545,6 +549,12 @@ public sealed partial class DeckApp
         if (body["orientation"] is JsonValue ov && ov.TryGetValue<string>(out var orient))
         {
             if (orient is "landscape" or "portrait") d.Node["orientation"] = orient; else d.Node.Remove("orientation");
+        }
+        // Konfiguration zusätzlich am Tablet speichern (TabletConfig.cs)
+        if (body["storeOnTablet"] is JsonValue sv && sv.TryGetValue<bool>(out var store))
+        {
+            if (store) d.Node["store_on_tablet"] = true;
+            else { d.Node.Remove("store_on_tablet"); d.Node.Remove("config_time"); d.Node.Remove("config_hash"); }
         }
         if (body["tablet"] is not JsonValue tv || !tv.TryGetValue<string>(out var tid)) return;
         tid = tid.Trim();
