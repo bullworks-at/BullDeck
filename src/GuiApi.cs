@@ -146,6 +146,7 @@ public sealed partial class DeckApp
             case "/api/key/links": return SubmenuLinks(gv, body);
             case "/api/gui/window": return SaveGuiWindow(body);
             case "/api/deck/create": return CreateDeck(body);
+            case "/api/tablet/adopt": return AdoptTabletConfig(body);
             case "/api/tablet/approve":
                 if ((string?)body["id"] is { Length: > 0 } aid) ApproveTablet(aid, (bool?)body["allow"] ?? false);
                 lock (_sync) return HttpResponse.Json(State(gv).ToJsonString());
@@ -328,6 +329,10 @@ public sealed partial class DeckApp
             ["tablets"] = new JsonArray((Tablets?.Tablets() ?? []).Select(t => (JsonNode)new JsonObject
             {
                 ["id"] = t.id, ["name"] = t.name, ["via"] = t.via, ["w"] = t.w, ["h"] = t.h, ["assigned"] = t.assigned,
+            }).ToArray()),
+            ["tabletConfigs"] = new JsonArray((Tablets?.UnassignedWithConfig() ?? []).Select(t => (JsonNode)new JsonObject
+            {
+                ["id"] = t.id, ["name"] = t.name, ["time"] = t.cfgTime,
             }).ToArray()),
             ["pendingTablets"] = new JsonArray((Tablets?.Pending() ?? []).Select(t => (JsonNode)new JsonObject
             {
@@ -553,7 +558,8 @@ public sealed partial class DeckApp
         // Konfiguration zusätzlich am Tablet speichern (TabletConfig.cs)
         if (body["storeOnTablet"] is JsonValue sv && sv.TryGetValue<bool>(out var store))
         {
-            if (store) d.Node["store_on_tablet"] = true;
+            // Neu eingeschaltet: Zeit 0, damit eine schon am Tablet gespeicherte Fassung Vorrang hat
+            if (store && (bool?)d.Node["store_on_tablet"] != true) { d.Node["store_on_tablet"] = true; d.Node["config_time"] = 0; d.Node["config_hash"] = ContentHash(d); }
             else { d.Node.Remove("store_on_tablet"); d.Node.Remove("config_time"); d.Node.Remove("config_hash"); }
         }
         if (body["tablet"] is not JsonValue tv || !tv.TryGetValue<string>(out var tid)) return;

@@ -103,8 +103,9 @@ public sealed partial class DeckApp
         lock (_sync)
         {
             if (Cfg.FindDeck(deckId) is not { } d || !StoreOnTablet(d)) return;
-            if (d.Node["config_time"] == null) { ScheduleTabletPush(StampTabletConfigs()); SaveConfig(); }
             pcTime = (long?)d.Node["config_time"] ?? 0;
+            // Weder hier noch am Tablet eine Fassung: jetzt stempeln und schicken
+            if (pcTime == 0 && tabletTime == 0) { d.Node.Remove("config_time"); SaveConfig(); return; }
         }
         if (tabletTime > pcTime) { Log.Info($"Tablet hat eine neuere Konfiguration für Deck „{deckId}“ – wird geholt"); Tablets?.RequestConfig(deckId); }
         else if (tabletTime < pcTime) PushTabletConfig(deckId);
@@ -156,6 +157,53 @@ public sealed partial class DeckApp
         Tablets?.Reassign();
         if (v != null) RenderPage(v);
         NotifyGui(new JsonObject { ["event"] = "decks" });
+    }
+
+    /// <summary>
+    /// POST /api/tablet/adopt {id, deck?} – Konfiguration eines zugelassenen Tablets, das hier noch keinem Deck zugeordnet ist,
+    /// als neues Tablet-Deck übernehmen (Raster, Menüs, Tasten, Icons), Tablet zuordnen, Häkchen setzen.
+    /// </summary>
+    HttpResponse AdoptTabletConfig(JsonObject body)
+    {
+        var id = ((string?)body["id"] ?? "").Trim();
+        if (id.Length == 0) return HttpResponse.Text("id fehlt", 400);
+        var got = Tablets?.FetchConfig(id);
+        if (got?["data"] is not JsonObject data || (long?)got["time"] is not long time || time <= 0)
+            return HttpResponse.Text("Das Tablet hat keine Konfiguration geschickt – ist es noch verbunden?", 409);
+        if ((string?)data["format"] != "bulldeck-deck" || data["pages"] is not JsonObject pages || pages.Count == 0)
+            return HttpResponse.Text("Die Konfiguration am Tablet ist ungültig.", 409);
+        int rows = (int?)data["rows"] ?? 3, cols = (int?)data["cols"] ?? 5;
+        if (CheckGrid(rows, cols, null, true) is { } err) return HttpResponse.Text(err, 409);
+        DeckView v;
+        lock (_sync)
+        {
+            var name = Tablets?.Tablets().FirstOrDefault(t => t.id == id).name ?? "Tablet";
+            var d = Cfg.AddDeck(name, DeckDef.Tablet, rows, cols, (int?)data["key_size"] ?? DeckDef.DefaultKeySize);
+            AssignTablet(d, new JsonObject { ["tablet"] = id });
+            var iconMap = InstallTabletIcons(data["icons"] as JsonObject);
+            var newPages = (JsonObject)pages.DeepClone();
+            foreach (var (_, pg) in newPages)
+                foreach (var (_, k) in (pg?["keys"] as JsonObject) ?? new JsonObject())
+                    if (k is JsonObject ko && (string?)ko["icon"] is { } ic && iconMap.TryGetValue(ic, out var ni)) ko["icon"] = ni;
+            d.Node["pages"] = newPages;
+            var start = (string?)data["start_page"] ?? "";
+            d.Node["start_page"] = newPages[start] is JsonObject ? start : newPages.First().Key;
+            foreach (var f in new[] { "frame", "frameColor", "keyColor", "orientation" }) if (data[f] != null) d.Node[f] = data[f]!.DeepClone();
+            d.Node["store_on_tablet"] = true;
+            Cfg.UpdateDeck(d, null, rows, cols, null);
+            var nd = Cfg.FindDeck(d.Id)!;
+            nd.Node["config_time"] = time;
+            nd.Node["config_hash"] = ContentHash(nd);
+            SaveConfig();
+            UpdatePluginDevices();
+            SyncViews();
+            UpdateWindows();
+            v = _views[nd.Id];
+            Log.Info($"Tablet-Deck „{name}“ aus der Konfiguration am Tablet angelegt ({newPages.Count} Seite(n))");
+        }
+        Tablets?.Reassign();
+        RenderPage(v);
+        lock (_sync) return HttpResponse.Json(State(v).ToJsonString());
     }
 
     /// <summary>Icons vom Tablet speichern. Gleicher Pfad mit gleichem Inhalt bleibt; sonst icons\tablet\…</summary>

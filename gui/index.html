@@ -232,8 +232,11 @@
   .tablet-ask p { margin: 0 0 8px; }
   .tablet-ask .btn { margin: 0 4px; }
   .approved-list { grid-column: 1 / -1; margin: 6px 0 0; padding: 0; list-style: none; }
-  .approved-list li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .approved-list li { display: flex; align-items: center; gap: 8px; margin: 3px 0; padding: 3px 8px; border-radius: 6px; }
   .approved-list li span { flex: 1; }
+  .approved-list li.online { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+  .approved-list li.online span { color: var(--ok); font-weight: 600; }
+  #deckDlg { width: min(1400px, calc(100vw - 40px)); }
   .deckform { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 4px 0 12px; }
   .deckform label { color: var(--muted); }
   .deckform input, .deckform select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
@@ -331,6 +334,7 @@
   <div class="crumbs">
     <label for="deckSel" class="sr">Deck</label>
     <select id="deckSel" title="Deck wählen oder neues Deck anlegen"></select>
+    <button class="btn" id="devicesBtn" title="Tablets: verbundene und zugelassene Geräte, neue Geräte zulassen">Geräte</button>
     <button class="btn" id="deckEdit" title="Name, Zeilen, Spalten und Tastengröße dieses Decks">Deck …</button>
     <button class="btn" id="back" title="Zurück zur vorherigen Seite">Zurück</button>
     <label for="page" class="sr">Seite</label>
@@ -390,6 +394,38 @@
   </div>
 </dialog>
 
+<dialog class="plugins" id="devDlg" aria-labelledby="devDlgTitle">
+  <div class="dlg-head">
+    <h2 id="devDlgTitle">Geräte</h2>
+    <button class="btn" id="devDlgClose">Schließen</button>
+  </div>
+  <div class="dlg-body">
+    <p class="note" id="devBt"></p>
+    <section id="devPending" aria-labelledby="devPendingTitle">
+      <h3 id="devPendingTitle">Warten auf Freigabe</h3>
+      <ul class="approved-list" id="devPendingList"></ul>
+    </section>
+    <section id="devAdopt" aria-labelledby="devAdoptTitle">
+      <h3 id="devAdoptTitle">Gespeicherte Konfiguration am Tablet</h3>
+      <ul class="approved-list" id="devAdoptList"></ul>
+    </section>
+    <section aria-labelledby="devUsbTitle">
+      <h3 id="devUsbTitle">Hardware-Decks (USB)</h3>
+      <ul class="approved-list" id="devUsbList"></ul>
+      <p class="note">Per USB angeschlossene Decks erkennt BullDeck selbst – sie müssen nicht zugelassen werden.</p>
+    </section>
+    <section aria-labelledby="devApprovedTitle">
+      <h3 id="devApprovedTitle">Zugelassene Tablets</h3>
+      <ul class="approved-list" id="devApprovedList"></ul>
+      <p class="note">Grün = gerade verbunden. „Entfernen“ nimmt die Zulassung zurück; verbindet sich das Tablet wieder, erscheint es oben unter „Warten auf Freigabe“.</p>
+    </section>
+    <section aria-labelledby="devHelpTitle">
+      <h3 id="devHelpTitle">Neues Tablet verbinden</h3>
+      <p class="note">1. Tablet mit diesem PC per Bluetooth koppeln (Windows-Einstellungen → Bluetooth). 2. In der BullDeck-App diesen PC wählen. 3. Hier zulassen. 4. Unter „Deck …“ einem Tablet-Deck zuordnen.</p>
+    </section>
+  </div>
+</dialog>
+
 <dialog class="plugins" id="deckDlg" aria-labelledby="deckDlgTitle">
   <div class="dlg-head">
     <h2 id="deckDlgTitle">Deck</h2>
@@ -425,7 +461,6 @@
       <label for="dTablet" id="dTabletLabel">Tablet</label>
       <select id="dTablet"></select>
       <p class="note" id="dTabletNote"></p>
-      <ul class="approved-list" id="dApproved" aria-label="Zugelassene Tablets"></ul>
       <label for="dOrient" id="dOrientLabel">Ausrichtung</label>
       <select id="dOrient">
         <option value="landscape">Querformat</option>
@@ -1072,14 +1107,50 @@ function editingPanel() {
 function render() { renderHeader(); renderTabletAsk(); renderDeck(); if (!editingPanel()) renderPanel(); renderPlugins(); }
 
 /** Neue Tablets dürfen erst nach Freigabe Tasten senden: hier zulassen oder ablehnen. */
+const adoptDeclined = new Set();   // „Nicht jetzt“ gilt bis zum Neuladen der Oberfläche
+// Über dem Deck nur ein kurzer Hinweis – die Freigabe selbst steht im Dialog „Geräte“
 function renderTabletAsk() {
-  const box = $("#tabletAsk"), list = S.pendingTablets || [];
-  box.hidden = !list.length;
-  box.replaceChildren(...list.map(t => h("div", {},
-    h("p", {}, `Neues Tablet „${t.name}“ (Bluetooth) möchte sich mit BullDeck verbinden. Nur zulassen, wenn es dein Tablet ist.`),
+  const box = $("#tabletAsk"), n = (S.pendingTablets || []).length;
+  const cfgs = (S.tabletConfigs || []).filter(t => !adoptDeclined.has(t.id)).length;
+  box.hidden = !n && !cfgs;
+  box.replaceChildren(h("div", {},
+    h("p", {}, n ? `${n === 1 ? "Ein neues Tablet wartet" : `${n} neue Tablets warten`} auf Freigabe.` : "Ein Tablet bringt eine gespeicherte Konfiguration mit."),
+    h("button", { class: "btn primary", type: "button", onclick: openDevices }, "Geräte öffnen")));
+  if ($("#devDlg").open) renderDevices();
+}
+
+function openDevices() { renderDevices(); $("#devDlg").showModal(); }
+
+function renderDevices() {
+  const online = new Set((S.tablets || []).map(t => t.id));
+  $("#devBt").textContent = S.btStatus ? `Bluetooth: ${S.btStatus}.` : "";
+  const pend = S.pendingTablets || [];
+  $("#devPending").hidden = !pend.length;
+  $("#devPendingList").replaceChildren(...pend.map(t => h("li", {},
+    h("span", {}, `„${t.name}“ (Bluetooth) möchte sich verbinden. Nur zulassen, wenn es dein Tablet ist.`),
     h("button", { class: "btn primary", type: "button", onclick: () => tabletApprove(t.id, true) }, "Zulassen"),
     h("button", { class: "btn", type: "button", onclick: () => tabletApprove(t.id, false) }, "Ablehnen"))));
+  const cfgs = (S.tabletConfigs || []).filter(t => !adoptDeclined.has(t.id));
+  $("#devAdopt").hidden = !cfgs.length;
+  $("#devAdoptList").replaceChildren(...cfgs.map(t => h("li", {},
+    h("span", {}, `„${t.name}“ hat eine Konfiguration vom ${new Date(t.time).toLocaleString("de-AT")} – als neues Tablet-Deck übernehmen?`),
+    h("button", { class: "btn primary", type: "button", onclick: async e => {
+      e.target.disabled = true; e.target.textContent = "Wird übernommen …";
+      try { S = await api("/api/tablet/adopt", { id: t.id }); setDeck(S.deck.id); selected = null; render(); }
+      catch (err) { alert(err.message); e.target.disabled = false; e.target.textContent = "Übernehmen"; }
+    } }, "Übernehmen"),
+    h("button", { class: "btn", type: "button", onclick: () => { adoptDeclined.add(t.id); renderTabletAsk(); renderDevices(); } }, "Nicht jetzt"))));
+  const hw = (S.decks || []).filter(d => d.type === "fifine");
+  $("#devUsbList").replaceChildren(...(hw.length ? [] : [h("li", {}, h("span", {}, "Kein Hardware-Deck eingerichtet."))]),
+    ...hw.map(d => h("li", { class: d.connected ? "online" : "" },
+      h("span", {}, `${d.name} – ${d.connected ? "per USB verbunden" : "nicht angeschlossen"}`))));
+  const ap = S.approvedTablets || [];
+  $("#devApprovedList").replaceChildren(...(ap.length ? [] : [h("li", {}, h("span", {}, "Noch keine Tablets zugelassen."))]),
+    ...ap.map(t => h("li", { class: online.has(t.id) ? "online" : "" },
+      h("span", {}, `${t.name}${online.has(t.id) ? " – verbunden" : ""}${t.bt ? " (Bluetooth gemerkt)" : ""}`),
+      h("button", { class: "btn", type: "button", onclick: () => tabletForget(t.id) }, "Entfernen"))));
 }
+
 async function tabletApprove(id, allow) {
   try { S = await api("/api/tablet/approve", { deck: curDeck, id, allow }); render(); } catch (e) { alert(e.message); }
 }
@@ -1925,10 +1996,6 @@ function fillTablets(d) {
   $("#dTabletNote").textContent = S.tablets.length ? "Ein Tablet erscheint hier, sobald die BullDeck-App darauf läuft und verbunden ist."
     : "Kein Tablet verbunden. BullDeck-App am Tablet starten und per Bluetooth verbinden (Tablet mit dem PC koppeln, in der App den PC wählen).";
   if (S.btStatus) $("#dTabletNote").textContent += " " + S.btStatus + ".";
-  const ap = S.approvedTablets || [];
-  $("#dApproved").replaceChildren(...(ap.length ? [h("li", {}, h("span", {}, "Zugelassene Tablets:"))] : []),
-    ...ap.map(t => h("li", {}, h("span", {}, `${t.name}${t.bt ? " (Bluetooth gemerkt)" : ""}`),
-      h("button", { class: "btn", type: "button", onclick: () => tabletForget(t.id) }, "Entfernen"))));
 }
 
 /** Fenster-Einstellungen nur bei virtuellen Decks. „Platz reservieren“ gilt nur, wenn das Deck immer sichtbar ist. */
@@ -1936,7 +2003,7 @@ function showWinOpts() {
   const type = deckDlgMode === "new" ? $("#dType").value : S.deck.type;
   $("#dWin").hidden = type !== "virtual";
   $("#dColorLabel").hidden = $("#dColorRow").hidden = type !== "virtual";
-  $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = $("#dApproved").hidden = type !== "tablet";
+  $("#dTablet").hidden = $("#dTabletLabel").hidden = $("#dTabletNote").hidden = type !== "tablet";
   $("#dOrient").hidden = $("#dOrientLabel").hidden = type !== "tablet";
   $("#dStoreRow").hidden = $("#dStoreNote").hidden = type !== "tablet";
   $("#dReserve").disabled = !$("#dTop").checked;
@@ -1959,6 +2026,8 @@ $("#dTop").addEventListener("change", showWinOpts);
 for (const id of ["#dRows", "#dCols", "#dSize", "#dType", "#dOrient"]) $(id).addEventListener("input", checkDeckForm);
 $("#deckForm").addEventListener("submit", e => { e.preventDefault(); $("#deckSave").click(); });
 $("#deckDlgClose").addEventListener("click", () => $("#deckDlg").close());
+$("#devicesBtn").addEventListener("click", openDevices);
+$("#devDlgClose").addEventListener("click", () => $("#devDlg").close());
 
 // Icon aus Programm: Symbol eines laufenden Programms (oder einer .exe) als Icon der Taste übernehmen
 let progTarget = null, progPick = null;

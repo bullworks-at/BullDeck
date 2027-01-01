@@ -221,6 +221,26 @@ public sealed class TabletServer : IDisposable
     }
 
     /// <summary>Verbundene Tablets, die auf die Freigabe warten (eines je Kennung).</summary>
+    /// <summary>Zugelassene, verbundene Tablets ohne Deck hier, die eine gespeicherte Konfiguration mitbringen.</summary>
+    public List<(string id, string name, long cfgTime)> UnassignedWithConfig()
+    {
+        lock (_conns)
+            return _conns.Where(c => c.Id != null && c.Approved && c.Active && c.DeckId == null && c.CfgTime > 0).GroupBy(c => c.Id!)
+                .Select(g => g.Last()).Select(c => (c.Id!, c.Name, c.CfgTime)).ToList();
+    }
+
+    /// <summary>Gespeicherte Konfiguration von einem (noch keinem Deck zugeordneten) Tablet holen, höchstens 20 s warten.</summary>
+    public JsonObject? FetchConfig(string tabletId)
+    {
+        Conn? c;
+        lock (_conns) c = _conns.LastOrDefault(x => x.Id == tabletId && x.Approved && x.Active);
+        if (c == null) return null;
+        var tcs = new TaskCompletionSource<JsonObject?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        c.CfgWait = tcs;
+        c.Send(new JsonObject { ["t"] = "cfgGet" });
+        return tcs.Task.Wait(20000) ? tcs.Task.Result : null;
+    }
+
     public List<(string id, string name, string via)> Pending()
     {
         lock (_conns)
@@ -462,6 +482,8 @@ public sealed class TabletServer : IDisposable
         public bool CanFullscreen;
         /// <summary>Zeit der am Tablet gespeicherten Konfiguration (Unix-ms, 0 = keine).</summary>
         public long CfgTime;
+        /// <summary>Wartet jemand auf die Konfiguration (FetchConfig)?</summary>
+        public TaskCompletionSource<JsonObject?>? CfgWait;
         /// <summary>Vollbild: zuletzt geschicktes Bild (zum Drosseln) und ob gerade eines unterwegs ist.</summary>
         public long FsLastTicks; public int FsBusy;
         public volatile bool Charging;
@@ -565,6 +587,12 @@ public sealed class TabletServer : IDisposable
                     break;
                 case "cfg":
                     // Gespeicherte Konfiguration vom Tablet (Antwort auf „cfgGet“)
+                    if (CfgWait is { } cw && (long?)m["time"] is long wtime && m["data"] is JsonObject wdata)
+                    {
+                        CfgWait = null;
+                        cw.TrySetResult(new JsonObject { ["time"] = wtime, ["data"] = wdata.DeepClone() });
+                        break;
+                    }
                     if (Active && DeckId is { } cd && (long?)m["time"] is long ctime && ctime > 0 && m["data"] is JsonObject cdata)
                     {
                         CfgTime = ctime;
